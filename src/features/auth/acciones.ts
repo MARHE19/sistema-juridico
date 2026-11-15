@@ -10,8 +10,9 @@ import { prisma } from "@/lib/db";
 import type { EstadoFormulario } from "@/lib/errores";
 
 import { destinoSeguro, esquemaInicioSesion } from "./esquemas";
+import { obtenerIpCliente } from "@/lib/red";
+
 import {
-  obtenerIpCliente,
   registrarAccesoExitoso,
   registrarFalloDeCuenta,
   registrarIntentoDesdeIp,

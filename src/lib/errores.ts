@@ -18,5 +18,6 @@ export class ErrorDeAutorizacion extends Error {
 export type EstadoFormulario<Campos extends string = string> = {
   ok?: boolean;
   mensaje?: string;
+  id?: string; // registro creado o modificado
   errores?: Partial<Record<Campos, string[]>>;
 };

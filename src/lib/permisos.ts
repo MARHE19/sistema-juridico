@@ -17,6 +17,7 @@ export const PERMISOS = {
   "expedientes:editar": TODOS,
   "expedientes:cambiarEstado": [ADMIN, ABOGADO], // estado y etapa procesal
   "expedientes:eliminar": [ADMIN],
+  "expedientes:eliminarDetalle": [ADMIN, ABOGADO], // partes y resoluciones
 
   // Clientes
   "clientes:ver": TODOS,
