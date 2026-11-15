@@ -72,11 +72,19 @@ cp .env.example .env
 |---|---|
 | `DATABASE_URL` | Cadena del *Transaction pooler* (6543), con tu contraseña en lugar de `[YOUR-PASSWORD]` |
 | `DIRECT_URL` | Cadena del *Session pooler* o directa (5432) |
-| `BETTER_AUTH_SECRET` | Secreto aleatorio de 32 caracteres o más: `npx @better-auth/cli secret` |
+| `BETTER_AUTH_SECRET` | Secreto aleatorio de 32 caracteres o más (ver el comando debajo de la tabla) |
 | `BETTER_AUTH_URL` | `http://localhost:3000` en desarrollo; la URL pública en producción |
-| `CRON_SECRET` | Otra cadena aleatoria de 32 caracteres o más (protege el endpoint de alertas) |
+| `CRON_SECRET` | Otro secreto aleatorio, generado con el mismo comando (protege el endpoint de alertas) |
 | `SEED_PASSWORD` | Contraseña de los usuarios de prueba, por ejemplo `Estudio2026!` |
 | `SMTP_*` | Opcional. Si se dejan vacíos, los correos funcionan en **modo simulación** (ver §9) |
+
+Para generar cada secreto (funciona en PowerShell, CMD y Bash; produce 44 caracteres):
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+> En CMD de Windows, usa `copy .env.example .env` en lugar de `cp`. En PowerShell y Git Bash, `cp` funciona tal cual.
 
 > El archivo `.env` está en `.gitignore`: **nunca** se sube al repositorio. El código no contiene credenciales.
 
