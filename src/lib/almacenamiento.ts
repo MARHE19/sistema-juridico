@@ -8,7 +8,7 @@ import { del, get, list, put } from "@vercel/blob";
  * Almacenamiento de archivos de documentos. Toda la aplicación pasa por
  * estas funciones; hay dos destinos posibles:
  *
- *  - **Vercel Blob (privado)**, si existe BLOB_READ_WRITE_TOKEN. Es el que se
+ *  - **Vercel Blob (privado)**, si hay credenciales de Blob (ver usaBlob). Es el que se
  *    usa en Vercel, cuyo disco es temporal. Conviene usarlo también en local
  *    con el mismo token: como la base de datos es una sola, así ambos lados
  *    ven los mismos archivos.
@@ -36,9 +36,14 @@ function validarClave(clave: string): string {
 const rutaEnDisco = (clave: string) => path.join(DIRECTORIO_DOCUMENTOS, validarClave(clave));
 const rutaEnBlob = (clave: string) => `${PREFIJO_BLOB}${validarClave(clave)}`;
 
-/** ¿Se guardan los archivos en Vercel Blob? */
+/**
+ * ¿Se guardan los archivos en Vercel Blob? El SDK acepta dos credenciales:
+ *  - BLOB_READ_WRITE_TOKEN: token fijo (el que se copia al .env local);
+ *  - BLOB_STORE_ID + OIDC: la que usa Vercel al conectar el almacén desde el
+ *    panel; la plataforma firma cada petición con un token temporal.
+ */
 export function usaBlob(): boolean {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 }
 
 /**

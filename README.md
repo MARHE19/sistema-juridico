@@ -295,7 +295,7 @@ La aplicación y tu computadora usan **la misma base de datos**: lo que se crea 
 
 1. **Sube el repositorio a GitHub** (puede ser privado).
 2. **En Vercel**, ve a *Add New → Project*, importa el repositorio y espera a que detecte Next.js. No despliegues todavía.
-3. **Crea el almacén de documentos**: *Storage → Create → Blob*, con acceso **Private**, y conéctalo al proyecto. Vercel agrega sola la variable `BLOB_READ_WRITE_TOKEN`.
+3. **Crea el almacén de documentos**: *Storage → Create → Blob*, con acceso **Private**, y conéctalo al proyecto con el entorno **Production** marcado. Vercel le da al proyecto las credenciales solo: `BLOB_STORE_ID` con un token temporal (OIDC) o `BLOB_READ_WRITE_TOKEN`; la aplicación acepta cualquiera de las dos. Luego vuelve a desplegar, porque las variables nuevas solo llegan a los despliegues posteriores.
 4. **Variables de entorno** (*Settings → Environment Variables*):
 
    | Variable | Valor en Vercel |
@@ -307,7 +307,7 @@ La aplicación y tu computadora usan **la misma base de datos**: lo que se crea 
    | `SEED_PASSWORD` | No hace falta: el seed no se ejecuta en Vercel |
 
 5. **Despliega.** [`vercel.json`](vercel.json) fija la región **São Paulo (`gru1`)**, junto a la base de Supabase (`sa-east-1`), y programa las alertas diarias.
-6. **Sube los PDF existentes a Blob** (una sola vez, desde tu computadora). Copia el `BLOB_READ_WRITE_TOKEN` de Vercel a tu `.env` local y ejecuta:
+6. **Sube los PDF existentes a Blob** (una sola vez, desde tu computadora). Copia el `BLOB_READ_WRITE_TOKEN` del almacén (*Storage → tu almacén → .env.local*) a tu `.env` local y ejecuta:
    ```bash
    npm run documentos:a-blob
    ```
