@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { ErrorDeNegocio, erroresDeValidacion, respuestaDeError } from "@/lib/acciones";
-import { eliminarArchivo, guardarArchivo } from "@/lib/almacenamiento";
+import { eliminarArchivo, guardarArchivo, limitePlataformaMb } from "@/lib/almacenamiento";
 import { diferencias, instantanea, registrarAuditoria } from "@/lib/auditoria";
 import { prisma } from "@/lib/db";
 import type { EstadoFormulario } from "@/lib/errores";
@@ -28,7 +28,7 @@ export async function subirDocumento(_p: EstadoFormulario, fd: FormData): Promis
     const archivo = fd.get("archivo");
     if (!(archivo instanceof File) || archivo.size === 0) throw new ErrorDeNegocio("Selecciona un archivo.", "archivo");
     const config = await prisma.configuracionEstudio.findUnique({ where: { id: 1 }, select: { tamanoMaxArchivoMb: true } });
-    const maximoMb = Math.min(config?.tamanoMaxArchivoMb ?? 20, 20);
+    const maximoMb = Math.min(config?.tamanoMaxArchivoMb ?? 20, limitePlataformaMb());
     if (archivo.size > maximoMb * 1024 * 1024) throw new ErrorDeNegocio(`El archivo supera ${maximoMb} MB.`, "archivo");
 
     const nombre = nombreSeguro(archivo.name);

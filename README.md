@@ -77,6 +77,7 @@ cp .env.example .env
 | `CRON_SECRET` | Otro secreto aleatorio, generado con el mismo comando (protege el endpoint de alertas) |
 | `SEED_PASSWORD` | Contraseña de los usuarios de prueba, por ejemplo `Estudio2026!` |
 | `SMTP_*` | Opcional. Si se dejan vacíos, los correos funcionan en **modo simulación** (ver §9) |
+| `BLOB_READ_WRITE_TOKEN` | Opcional. Vacío = los documentos se guardan en `storage/documentos/`. Con el token de Vercel Blob, se guardan en la nube (ver §10.1) |
 
 Para generar cada secreto (funciona en PowerShell, CMD y Bash; produce 44 caracteres):
 
@@ -101,10 +102,10 @@ El seed crea:
 - 10 clientes;
 - 12 expedientes con 24 partes;
 - 13 audiencias y 10 resoluciones;
-- 10 documentos PDF (en `storage/documentos/`);
+- 10 documentos PDF (en `storage/documentos/`, o en Vercel Blob si hay token);
 - 23 pagos y 9 tareas.
 
-Se niega a ejecutarse si `NODE_ENV=production`.
+**Candado de seguridad.** El seed se niega a ejecutarse si `NODE_ENV=production`. Además, si la base **ya tiene datos**, muestra cuántos registros borraría y se detiene. Para confirmar hay que volver a ejecutarlo con `SEED_CONFIRMAR`, cuyo valor incluye la fecha de hoy (por ejemplo `BORRAR-2026-11-15`). El propio mensaje muestra el comando exacto para PowerShell y Bash. Así, una confirmación guardada por error en el `.env` deja de servir al día siguiente. Con una base vacía, el seed corre sin preguntar.
 
 ### 3.5. Iniciar
 
@@ -257,7 +258,7 @@ Otras protecciones:
 - Content-Security-Policy con nonce por petición.
 - Cabeceras HSTS, `X-Frame-Options` y `nosniff`.
 - Protección CSRF de las server actions.
-- Archivos fuera de `public/`, con verificación de su contenido real e integridad SHA-256.
+- Archivos fuera de `public/` (o en Vercel Blob **privado**), con verificación de su contenido real e integridad SHA-256.
 - Excel sin inyección de fórmulas.
 - TLS verificado hacia la base de datos.
 - 0 vulnerabilidades conocidas en las dependencias de producción (`npm audit --omit=dev`).
@@ -288,6 +289,37 @@ SMTP_FROM="Estudio García Ruiz <cuenta@gmail.com>"
 
 ## 10. Puesta en producción
 
+### 10.1. En Vercel (con la misma base de Supabase)
+
+La aplicación y tu computadora usan **la misma base de datos**: lo que se crea en un lado se ve en el otro. Los documentos se guardan en **Vercel Blob (privado)**, porque el disco de Vercel es temporal. Pon el mismo token en tu `.env` local para que ambos lados vean los mismos archivos.
+
+1. **Sube el repositorio a GitHub** (puede ser privado).
+2. **En Vercel**, ve a *Add New → Project*, importa el repositorio y espera a que detecte Next.js. No despliegues todavía.
+3. **Crea el almacén de documentos**: *Storage → Create → Blob*, con acceso **Private**, y conéctalo al proyecto. Vercel agrega sola la variable `BLOB_READ_WRITE_TOKEN`.
+4. **Variables de entorno** (*Settings → Environment Variables*):
+
+   | Variable | Valor en Vercel |
+   |---|---|
+   | `DATABASE_URL`, `DIRECT_URL` | Las mismas de tu `.env` |
+   | `BETTER_AUTH_URL` | La dirección pública, p. ej. `https://sistema-juridico.vercel.app` |
+   | `BETTER_AUTH_SECRET`, `CRON_SECRET` | **Nuevos**, generados con el comando de §3.3 |
+   | `SMTP_*` | Las mismas de tu `.env` (o vacías para el modo simulación) |
+   | `SEED_PASSWORD` | No hace falta: el seed no se ejecuta en Vercel |
+
+5. **Despliega.** [`vercel.json`](vercel.json) fija la región **São Paulo (`gru1`)**, junto a la base de Supabase (`sa-east-1`), y programa las alertas diarias.
+6. **Sube los PDF existentes a Blob** (una sola vez, desde tu computadora). Copia el `BLOB_READ_WRITE_TOKEN` de Vercel a tu `.env` local y ejecuta:
+   ```bash
+   npm run documentos:a-blob
+   ```
+   Cada archivo se sube con su misma clave interna, así que la base no cambia. Antes de subirlo se verifica su SHA-256, y puede repetirse sin duplicar nada.
+7. **Prueba el inicio de sesión** con las credenciales de §4.
+
+Límites de Vercel que conviene conocer:
+- Cada subida admite como máximo **4 MB**, porque Vercel rechaza peticiones de más de 4,5 MB. La aplicación lo aplica sola en Vercel; en local siguen siendo 20 MB.
+- El plan gratuito ejecuta el cron **una vez al día**, que es justo lo que se usa.
+
+### 10.2. Lista de verificación general
+
 ```bash
 npm run build
 npm run db:deploy
@@ -301,7 +333,7 @@ Lista de verificación:
 - [ ] Servir **solo por HTTPS** detrás de un proxy inverso (Vercel, Nginx, Caddy). El proxy debe **agregar** la IP real al final de `X-Forwarded-For`, que es la que usa el límite de intentos.
 - [ ] No ejecutar el seed. Crear el primer Administrador real y desactivar o eliminar las cuentas `.test`.
 - [ ] Desactivar la Data API de Supabase o verificar RLS (§3.6).
-- [ ] **Documentos:** se guardan en el disco del servidor (`storage/documentos/`), que debe ser persistente y tener copias de seguridad. En plataformas *serverless* como Vercel el disco es temporal. Para ellas basta con reimplementar las tres funciones de [`src/lib/almacenamiento.ts`](src/lib/almacenamiento.ts) con un almacenamiento en la nube.
+- [ ] **Documentos:** en Vercel van a Vercel Blob privado (§10.1). En un servidor propio sin token, se guardan en `storage/documentos/`, que debe ser un disco persistente con copias de seguridad. Todo el acceso pasa por [`src/lib/almacenamiento.ts`](src/lib/almacenamiento.ts).
 - [ ] Copias de seguridad de la base (Supabase las ofrece en sus planes de pago, o con `pg_dump`).
 
 ## 11. Scripts disponibles
@@ -314,7 +346,8 @@ Lista de verificación:
 | `npm run typecheck` | Genera los tipos de rutas y verifica TypeScript |
 | `npm run db:deploy` | Aplica las migraciones pendientes |
 | `npm run db:migrate` | Crea una migración nueva a partir de cambios en el schema (desarrollo) |
-| `npm run db:seed` | Borra los datos y carga los datos de prueba (no funciona en producción) |
+| `npm run db:seed` | Borra los datos y carga los datos de prueba. Si la base tiene datos, pide confirmación (§3.4) |
+| `npm run documentos:a-blob` | Sube a Vercel Blob los PDF de `storage/documentos/` (una vez, al pasar a Vercel) |
 | `npm run db:studio` | Explorador visual de la base (Prisma Studio) |
 | `npm run db:generate` | Regenera el cliente de Prisma |
 
@@ -326,8 +359,9 @@ Lista de verificación:
 │   ├── schema.prisma          Modelo de datos
 │   ├── migrations/            Migraciones SQL (incluye la protección RLS)
 │   └── seed.ts                Datos de prueba
-├── storage/documentos/        Archivos subidos (privados; fuera de public/; no se versionan)
-├── docs/SEGURIDAD.md          Informe de la revisión de seguridad
+├── scripts/                   subir-documentos-a-blob.ts (paso de documentos a Vercel Blob)
+├── storage/documentos/        Archivos subidos sin Blob (privados; fuera de public/; no se versionan)
+├── docs/                      progreso.md (avance del proyecto) y SEGURIDAD.md (revisión de seguridad)
 └── src/
     ├── proxy.ts               Primera barrera: CSP con nonce, sesión y rutas solo de Admin
     ├── app/

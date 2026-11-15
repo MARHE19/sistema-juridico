@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { CategoriaDocumento } from "@/generated/prisma/enums";
+import { limitePlataformaMb } from "@/lib/almacenamiento";
 import { prisma } from "@/lib/db";
 import { leerOpcion, leerPagina, leerTexto, paginar, totalPaginas } from "@/lib/paginacion";
 import { autorizar } from "@/lib/sesion";
@@ -50,7 +51,7 @@ export async function listarDocumentos(f: FiltrosDocumentos) {
 
 export async function tamanoMaximoArchivoMb(): Promise<number> {
   const c = await prisma.configuracionEstudio.findUnique({ where: { id: 1 }, select: { tamanoMaxArchivoMb: true } });
-  return Math.min(c?.tamanoMaxArchivoMb ?? 20, 20);
+  return Math.min(c?.tamanoMaxArchivoMb ?? 20, limitePlataformaMb()); // en Vercel, 4 MB
 }
 
 export type FilaDocumento = Awaited<ReturnType<typeof listarDocumentos>>["filas"][number];

@@ -3,12 +3,14 @@
  *
  *   npm run db:seed
  *
- * ADVERTENCIA: borra todos los datos existentes antes de insertar.
- * Se niega a ejecutarse con NODE_ENV=production.
+ * ADVERTENCIA: borra todos los datos existentes (y los documentos guardados)
+ * antes de insertar. Por eso:
+ *  - se niega a ejecutarse con NODE_ENV=production;
+ *  - si la base ya tiene datos, exige confirmar con SEED_CONFIRMAR, cuyo valor
+ *    incluye la fecha de hoy: una confirmación olvidada en el .env deja de
+ *    servir al día siguiente. El mensaje muestra el comando exacto.
  */
 import "dotenv/config";
-import { rm } from "node:fs/promises";
-
 import {
   CategoriaDocumento,
   ConceptoPago,
@@ -25,7 +27,7 @@ import {
   type Especialidad,
 } from "../src/generated/prisma/enums";
 import { construirCodigoExpediente } from "../src/features/expedientes/codigo";
-import { DIRECTORIO_DOCUMENTOS, guardarArchivo } from "../src/lib/almacenamiento";
+import { guardarArchivo, usaBlob, vaciarAlmacenamiento } from "../src/lib/almacenamiento";
 import { hashearContrasena } from "../src/lib/contrasena";
 import { prisma } from "../src/lib/db";
 
@@ -100,7 +102,40 @@ async function limpiarBaseDeDatos() {
   await prisma.limiteSolicitud.deleteMany();
   await prisma.usuario.deleteMany();
   await prisma.configuracionEstudio.deleteMany();
-  await rm(DIRECTORIO_DOCUMENTOS, { recursive: true, force: true });
+  await vaciarAlmacenamiento();
+}
+
+// ───────────────────────────── Candado ──────────────────────────────────────
+
+/**
+ * La base es una sola para el entorno local y para Vercel: correr el seed por
+ * error borraría lo creado en la versión publicada. Si hay datos, se exige
+ * una confirmación explícita y válida solo por el día de hoy.
+ */
+async function confirmarBorrado() {
+  const [usuarios, expedientes, clientes, pagos, documentos] = await Promise.all([
+    prisma.usuario.count(),
+    prisma.expediente.count(),
+    prisma.cliente.count(),
+    prisma.pago.count(),
+    prisma.documento.count(),
+  ]);
+  if (usuarios + expedientes + clientes + pagos + documentos === 0) return; // base vacía
+
+  const clave = `BORRAR-${HOY_LIMA}`;
+  if (process.env.SEED_CONFIRMAR === clave) return;
+
+  console.error(`
+  ⚠  La base de datos YA TIENE DATOS y el seed los borraría TODOS:
+       ${usuarios} usuarios · ${clientes} clientes · ${expedientes} expedientes · ${pagos} pagos · ${documentos} documentos
+     ${usaBlob() ? "y también los archivos guardados en Vercel Blob" : "y los archivos de storage/documentos"}.
+     Si Vercel usa esta misma base, también se pierde lo creado allí.
+
+  Para confirmar (válido solo hoy), ejecuta:
+     PowerShell:  $env:SEED_CONFIRMAR="${clave}"; npm run db:seed; Remove-Item Env:SEED_CONFIRMAR
+     Bash:        SEED_CONFIRMAR=${clave} npm run db:seed
+`);
+  process.exit(1);
 }
 
 // ───────────────────────────── Seed ─────────────────────────────────────────
@@ -114,6 +149,7 @@ async function main() {
     throw new Error("Define SEED_PASSWORD (mínimo 8 caracteres) en el archivo .env.");
   }
 
+  await confirmarBorrado();
   console.log("Limpiando datos anteriores…");
   await limpiarBaseDeDatos();
 

@@ -18,6 +18,11 @@ const nextConfig: NextConfig = {
    */
   cacheComponents: false,
   poweredByHeader: false,
+  // src/lib/db.ts lee el certificado de Supabase con fs: se incluye en el
+  // despliegue de todas las rutas (en Vercel, sin él la app no conectaría).
+  outputFileTracingIncludes: {
+    "/**": ["./certs/supabase-ca.crt"],
+  },
   experimental: {
     // Subida de documentos: hasta 20 MB por archivo (+ margen del formulario).
     // El tamaño real permitido lo valida el servidor según la configuración.
