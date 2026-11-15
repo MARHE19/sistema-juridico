@@ -77,6 +77,12 @@ export function horaLima(fecha: Date): string {
   return partesFechaHoraLima(fecha).hora;
 }
 
+/** Fecha (Lima) dentro de `dias` días como "YYYY-MM-DD" (negativo = días atrás). */
+export function diaRelativo(dias: number): string {
+  const [a, m, d] = hoyEnLima().split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10);
+}
+
 /** Hoy en Lima como "YYYY-MM-DD". */
 export function hoyEnLima(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: ZONA_HORARIA }).format(new Date());

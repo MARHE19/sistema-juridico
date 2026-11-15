@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { FileDown, Pencil, Receipt, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -24,6 +24,12 @@ export function AccionesExpediente({
 
   return (
     <>
+      <a href={`/api/reportes/ficha?formato=pdf&expediente=${id}`} className={buttonVariants({ variant: "outline", size: "lg" })}>
+        <FileDown aria-hidden /> Ficha PDF
+      </a>
+      <a href={`/api/reportes/estado-cuenta?formato=pdf&expediente=${id}`} className={buttonVariants({ variant: "outline", size: "lg" })}>
+        <Receipt aria-hidden /> Estado de cuenta
+      </a>
       {puedeEditar && (
         <Link href={`/expedientes/${id}/editar`} className={buttonVariants({ variant: "outline", size: "lg" })}>
           <Pencil aria-hidden /> Editar

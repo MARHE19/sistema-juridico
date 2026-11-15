@@ -24,6 +24,9 @@ const RUTAS_PUBLICAS = ["/login", "/api/cron"];
 const RUTAS_POR_PERMISO: { prefijo: string; permiso: Permiso }[] = [
   { prefijo: "/usuarios", permiso: "usuarios:gestionar" },
   { prefijo: "/configuracion/estudio", permiso: "configuracion:estudio" },
+  { prefijo: "/configuracion/catalogos", permiso: "configuracion:estudio" },
+  { prefijo: "/configuracion/papelera", permiso: "configuracion:estudio" },
+  { prefijo: "/configuracion/auditoria", permiso: "auditoria:ver" },
 ];
 
 const coincide = (ruta: string, prefijo: string) => ruta === prefijo || ruta.startsWith(`${prefijo}/`);

@@ -26,6 +26,7 @@ export function ConfirmarAccion({
   titulo,
   descripcion,
   textoConfirmar = "Eliminar",
+  variante = "destructive",
   accion,
   alTerminar,
 }: {
@@ -33,6 +34,7 @@ export function ConfirmarAccion({
   titulo: string;
   descripcion: React.ReactNode;
   textoConfirmar?: string;
+  variante?: "destructive" | "default";
   accion: () => Promise<EstadoFormulario>;
   alTerminar?: () => void;
 }) {
@@ -61,7 +63,7 @@ export function ConfirmarAccion({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pendiente}>Cancelar</AlertDialogCancel>
-          <Button variant="destructive" onClick={confirmar} disabled={pendiente}>
+          <Button variant={variante} onClick={confirmar} disabled={pendiente}>
             {pendiente && <Loader2 className="animate-spin" aria-hidden />}
             {textoConfirmar}
           </Button>

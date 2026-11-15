@@ -90,7 +90,7 @@
   --input: #d5d9e1;
   --ring: #1d3f9e;
 
-  --chart-1: #1d3f9e;
+  --chart-1: #2f5fc4; /* validado: banda de luminosidad y contraste 3:1 sobre #ffffff */
   --chart-2: #c49a3c;
   --chart-3: #17703b;
   --chart-4: #5a2a86;
@@ -139,7 +139,7 @@
   --input: #34405c;
   --ring: #7fa2f5;
 
-  --chart-1: #7fa2f5;
+  --chart-1: #5b84e8; /* validado sobre la superficie oscura #171f30 */
   --chart-2: #d2ac55;
   --chart-3: #7bd39a;
   --chart-4: #cdb0f0;
