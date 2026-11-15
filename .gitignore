@@ -47,3 +47,6 @@ next-env.d.ts
 # archivos subidos por los usuarios (documentos de expedientes)
 /storage/*
 !/storage/.gitkeep
+
+# documentación interna del proyecto (solo local, no se publica)
+/docs/

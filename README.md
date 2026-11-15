@@ -241,7 +241,7 @@ erDiagram
 
 ## 8. Seguridad
 
-El informe completo de la revisión de seguridad, con los hallazgos y sus correcciones, está en **[`docs/SEGURIDAD.md`](docs/SEGURIDAD.md)**. En resumen:
+La fase 7 incluyó una revisión de seguridad completa; sus hallazgos se corrigieron. En resumen:
 
 | Requisito | Cómo se cumple |
 |---|---|
@@ -361,7 +361,6 @@ Lista de verificación:
 │   └── seed.ts                Datos de prueba
 ├── scripts/                   subir-documentos-a-blob.ts (paso de documentos a Vercel Blob)
 ├── storage/documentos/        Archivos subidos sin Blob (privados; fuera de public/; no se versionan)
-├── docs/                      progreso.md (avance del proyecto) y SEGURIDAD.md (revisión de seguridad)
 └── src/
     ├── proxy.ts               Primera barrera: CSP con nonce, sesión y rutas solo de Admin
     ├── app/
