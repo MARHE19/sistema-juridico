@@ -1,0 +1,483 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  Sistema de gestión de expedientes judiciales — modelo de datos
+//  PostgreSQL (Supabase) + Prisma 7
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // Las URLs se leen en prisma.config.ts (DIRECT_URL, migraciones)
+  // y en src/lib/db.ts mediante @prisma/adapter-pg (DATABASE_URL, pooler).
+}
+
+// ═════════════════════════════════ ENUMS ═════════════════════════════════════
+
+enum Rol {
+  ADMIN
+  ABOGADO
+  ASISTENTE
+}
+
+enum TipoDocumentoIdentidad {
+  DNI
+  RUC
+  CE // carné de extranjería
+  PASAPORTE
+}
+
+enum Especialidad {
+  CI // Civil
+  LA // Laboral
+  PE // Penal
+  CO // Constitucional
+  FA // Familia
+  FT // Familia tutelar
+}
+
+enum EstadoExpediente {
+  EN_TRAMITE
+  PARA_SENTENCIA
+  APELACION
+  CONCLUIDO
+}
+
+enum TipoParte {
+  DEMANDANTE
+  DEMANDADO
+}
+
+enum ModalidadAudiencia {
+  PRESENCIAL
+  VIRTUAL
+}
+
+enum EstadoAudiencia {
+  PROGRAMADA
+  REALIZADA
+  REPROGRAMADA
+  SUSPENDIDA
+  CANCELADA
+}
+
+enum TipoResolucion {
+  DECRETO
+  AUTO
+  SENTENCIA
+}
+
+enum MetodoPago {
+  EFECTIVO
+  YAPE
+  PLIN
+  TRANSFERENCIA
+  DEPOSITO
+}
+
+enum ConceptoPago {
+  HONORARIOS
+  GASTOS_JUDICIALES
+  OTROS
+}
+
+enum CategoriaDocumento {
+  DEMANDA
+  ESCRITO
+  RESOLUCION
+  PRUEBA
+  CONTRATO
+  OTRO
+}
+
+enum EstadoTarea {
+  PENDIENTE
+  EN_PROGRESO
+  COMPLETADA
+  CANCELADA
+}
+
+enum PrioridadTarea {
+  BAJA
+  MEDIA
+  ALTA
+}
+
+enum AccionAuditoria {
+  CREAR
+  ACTUALIZAR
+  ELIMINAR
+  RESTAURAR
+}
+
+enum EntidadAuditada {
+  USUARIO
+  CLIENTE
+  EXPEDIENTE
+  PARTE
+  AUDIENCIA
+  RESOLUCION
+  PAGO
+  DOCUMENTO
+  TAREA
+  JUZGADO
+  ETAPA_PROCESAL
+  CONFIGURACION
+}
+
+// ═════════════════════ AUTENTICACIÓN (Better Auth) ═══════════════════════════
+// Better Auth se configura con modelName/fields para usar estos nombres.
+
+model Usuario {
+  id               String    @id @default(cuid())
+  nombre           String
+  email            String    @unique
+  emailVerified    Boolean   @default(false)
+  image            String?
+  rol              Rol       @default(ASISTENTE)
+  activo           Boolean   @default(true)
+  intentosFallidos Int       @default(0)
+  bloqueadoHasta   DateTime?
+  ultimoAcceso     DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  sesiones          Sesion[]
+  cuentas           Cuenta[]
+  expedientesACargo Expediente[] @relation("AbogadoResponsable")
+  tareasAsignadas   Tarea[]      @relation("TareaAsignada")
+  tareasCreadas     Tarea[]      @relation("TareaCreada")
+  documentosSubidos Documento[]
+  pagosRegistrados  Pago[]
+  auditorias        Auditoria[]
+
+  @@index([rol, activo])
+  @@map("usuarios")
+}
+
+model Sesion {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  usuarioId String
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([usuarioId])
+  @@map("sesiones")
+}
+
+model Cuenta {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String // "credential" = correo + contraseña
+  usuarioId             String
+  usuario               Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  password              String? // hash bcrypt; jamás texto plano
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([providerId, accountId])
+  @@index([usuarioId])
+  @@map("cuentas")
+}
+
+model Verificacion {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verificaciones")
+}
+
+/// Límite de solicitudes por IP (Better Auth, almacenamiento en base de datos).
+model LimiteSolicitud {
+  id          String @id @default(cuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("limites_solicitud")
+}
+
+// ═══════════════════════════════ CATÁLOGOS ═══════════════════════════════════
+
+model Juzgado {
+  id               String        @id @default(cuid())
+  nombre           String        @unique // "3.er Juzgado Civil de San Juan de Miraflores"
+  distritoJudicial String // "Lima Sur"
+  especialidad     Especialidad?
+  direccion        String?
+  activo           Boolean       @default(true)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  expedientes Expediente[]
+
+  @@map("juzgados")
+}
+
+model EtapaProcesal {
+  id           String        @id @default(cuid())
+  nombre       String // "Postulatoria", "Etapa intermedia"…
+  descripcion  String?
+  orden        Int
+  especialidad Especialidad? // null = común a todas las especialidades
+  activo       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  expedientes Expediente[]
+
+  @@unique([especialidad, nombre])
+  @@index([especialidad, orden])
+  @@map("etapas_procesales")
+}
+
+// ═════════════════════════════════ NÚCLEO ════════════════════════════════════
+
+model Cliente {
+  id              String                 @id @default(cuid())
+  tipoDocumento   TipoDocumentoIdentidad
+  numeroDocumento String
+  nombre          String // nombres y apellidos o razón social
+  telefono        String?
+  email           String?
+  direccion       String?
+  notas           String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  deletedAt       DateTime?
+
+  expedientes Expediente[]
+  pagos       Pago[]
+
+  @@unique([tipoDocumento, numeroDocumento])
+  @@index([deletedAt, nombre])
+  @@map("clientes")
+}
+
+model Expediente {
+  id                 String           @id @default(cuid())
+  codigo             String           @unique // "2234-0-2026-CI"; lo arma el servidor
+  numero             String // texto para conservar ceros: "0871"
+  incidente          String?
+  anio               Int
+  especialidad       Especialidad
+  materia            String
+  sumilla            String?
+  estado             EstadoExpediente @default(EN_TRAMITE)
+  honorariosPactados Decimal          @default(0) @db.Decimal(12, 2)
+  fechaInicio        DateTime         @db.Date
+  fechaConclusion    DateTime?        @db.Date
+  observaciones      String?
+
+  clienteId String
+  cliente   Cliente       @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  juzgadoId String
+  juzgado   Juzgado       @relation(fields: [juzgadoId], references: [id], onDelete: Restrict)
+  abogadoId String
+  abogado   Usuario       @relation("AbogadoResponsable", fields: [abogadoId], references: [id], onDelete: Restrict)
+  etapaId   String
+  etapa     EtapaProcesal @relation(fields: [etapaId], references: [id], onDelete: Restrict)
+
+  partes       Parte[]
+  audiencias   Audiencia[]
+  resoluciones Resolucion[]
+  documentos   Documento[]
+  pagos        Pago[]
+  tareas       Tarea[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([deletedAt, estado])
+  @@index([especialidad])
+  @@index([anio])
+  @@index([clienteId])
+  @@index([juzgadoId])
+  @@index([abogadoId])
+  @@index([etapaId])
+  @@map("expedientes")
+}
+
+model Parte {
+  id              String                  @id @default(cuid())
+  expedienteId    String
+  expediente      Expediente              @relation(fields: [expedienteId], references: [id], onDelete: Restrict)
+  tipo            TipoParte
+  nombre          String
+  tipoDocumento   TipoDocumentoIdentidad?
+  numeroDocumento String?
+  esCliente       Boolean                 @default(false) // parte que representa el estudio
+  abogado         String? // abogado de la parte contraria
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  deletedAt       DateTime?
+
+  @@index([expedienteId, tipo])
+  @@map("partes")
+}
+
+model Audiencia {
+  id              String             @id @default(cuid())
+  expedienteId    String
+  expediente      Expediente         @relation(fields: [expedienteId], references: [id], onDelete: Restrict)
+  tipo            String // "Audiencia única", "Control de acusación"…
+  fechaHora       DateTime           @db.Timestamptz(3) // se muestra en America/Lima
+  modalidad       ModalidadAudiencia @default(PRESENCIAL)
+  lugar           String // sala o enlace de Google Meet
+  estado          EstadoAudiencia    @default(PROGRAMADA)
+  resultado       String?
+  alertaEnviadaAt DateTime? // recordatorio por correo ya enviado
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  deletedAt       DateTime?
+
+  @@index([fechaHora])
+  @@index([estado, fechaHora])
+  @@index([expedienteId])
+  @@map("audiencias")
+}
+
+model Resolucion {
+  id                String         @id @default(cuid())
+  expedienteId      String
+  expediente        Expediente     @relation(fields: [expedienteId], references: [id], onDelete: Restrict)
+  numero            Int // "Resolución N.° 3"
+  tipo              TipoResolucion
+  fechaEmision      DateTime       @db.Date
+  fechaNotificacion DateTime?      @db.Date
+  sumilla           String
+  documentoId       String?        @unique // PDF de la resolución (opcional)
+  documento         Documento?     @relation(fields: [documentoId], references: [id], onDelete: SetNull)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  deletedAt         DateTime?
+
+  @@index([expedienteId, fechaEmision])
+  @@map("resoluciones")
+}
+
+model Pago {
+  id              String       @id @default(cuid())
+  clienteId       String // siempre se sabe quién pagó
+  cliente         Cliente      @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  expedienteId    String? // opcional: p. ej. una consulta sin expediente
+  expediente      Expediente?  @relation(fields: [expedienteId], references: [id], onDelete: Restrict)
+  monto           Decimal      @db.Decimal(12, 2)
+  fecha           DateTime     @db.Date
+  metodo          MetodoPago
+  concepto        ConceptoPago @default(HONORARIOS)
+  numeroOperacion String? // n.° de operación Yape / Plin / transferencia
+  observaciones   String?
+  registradoPorId String
+  registradoPor   Usuario      @relation(fields: [registradoPorId], references: [id], onDelete: Restrict)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  deletedAt       DateTime?
+
+  @@index([deletedAt, fecha])
+  @@index([clienteId])
+  @@index([expedienteId])
+  @@map("pagos")
+}
+
+model Documento {
+  id                  String             @id @default(cuid())
+  expedienteId        String
+  expediente          Expediente         @relation(fields: [expedienteId], references: [id], onDelete: Restrict)
+  nombreOriginal      String
+  claveAlmacenamiento String             @unique // nombre aleatorio en disco; nunca el del usuario
+  tipoMime            String
+  tamanoBytes         Int
+  sha256              String // integridad del archivo
+  categoria           CategoriaDocumento @default(OTRO)
+  descripcion         String?
+  subidoPorId         String
+  subidoPor           Usuario            @relation(fields: [subidoPorId], references: [id], onDelete: Restrict)
+  resolucion          Resolucion?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  deletedAt           DateTime?
+
+  @@index([expedienteId, deletedAt])
+  @@index([subidoPorId])
+  @@map("documentos")
+}
+
+model Tarea {
+  id           String         @id @default(cuid())
+  titulo       String
+  descripcion  String?
+  fechaLimite  DateTime       @db.Date
+  estado       EstadoTarea    @default(PENDIENTE)
+  prioridad    PrioridadTarea @default(MEDIA)
+  completadaAt DateTime?
+  asignadoAId  String
+  asignadoA    Usuario        @relation("TareaAsignada", fields: [asignadoAId], references: [id], onDelete: Restrict)
+  creadoPorId  String
+  creadoPor    Usuario        @relation("TareaCreada", fields: [creadoPorId], references: [id], onDelete: Restrict)
+  expedienteId String?
+  expediente   Expediente?    @relation(fields: [expedienteId], references: [id], onDelete: Restrict)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  deletedAt    DateTime?
+
+  @@index([asignadoAId, estado])
+  @@index([fechaLimite])
+  @@index([expedienteId])
+  @@map("tareas")
+}
+
+// ═══════════════════════ AUDITORÍA Y CONFIGURACIÓN ═══════════════════════════
+
+/// Registro de solo inserción: nunca se edita ni se elimina.
+model Auditoria {
+  id        String          @id @default(cuid())
+  usuarioId String
+  usuario   Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  accion    AccionAuditoria
+  entidad   EntidadAuditada
+  entidadId String
+  cambios   Json? // { antes: {...}, despues: {...} } solo campos modificados; sin contraseñas
+  ip        String?
+  userAgent String?
+  fecha     DateTime        @default(now())
+
+  @@index([entidad, entidadId])
+  @@index([usuarioId, fecha])
+  @@index([fecha])
+  @@map("auditorias")
+}
+
+/// Una sola fila (id = 1) con los datos del estudio y parámetros del sistema.
+model ConfiguracionEstudio {
+  id                     Int      @id @default(1)
+  nombre                 String // "Estudio Jurídico García Ruiz"
+  ruc                    String?
+  direccion              String?
+  telefono               String?
+  email                  String?
+  tamanoMaxArchivoMb     Int      @default(20)
+  diasAnticipacionAlerta Int      @default(2) // días antes de la audiencia para avisar por correo
+  updatedAt              DateTime @updatedAt
+
+  @@map("configuracion_estudio")
+}
