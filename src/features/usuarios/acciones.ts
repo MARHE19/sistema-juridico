@@ -41,6 +41,14 @@ async function expedientesACargo(tx: Tx, usuarioId: string) {
 
 const refrescar = () => revalidatePath("/usuarios");
 
+/**
+ * Las reglas "siempre un Administrador activo" y "sin expedientes a cargo"
+ * se comprueban leyendo OTRAS filas. Con aislamiento serializable, si dos
+ * administradores se degradan o desactivan mutuamente al mismo tiempo,
+ * PostgreSQL revierte una de las dos transacciones (error P2034).
+ */
+const PROTEGER_INVARIANTES = { isolationLevel: "Serializable" } as const;
+
 export async function crearUsuario(_p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
     const admin = await autorizar("usuarios:gestionar");
@@ -86,7 +94,7 @@ export async function editarUsuario(id: string, _p: EstadoFormulario, fd: FormDa
       if (Object.keys(cambios.despues).length > 0) {
         await registrarAuditoria(tx, { usuarioId: admin.id, accion: "ACTUALIZAR", entidad: "USUARIO", entidadId: id, cambios });
       }
-    });
+    }, PROTEGER_INVARIANTES);
     refrescar();
     return { ok: true, mensaje: "Usuario actualizado." };
   } catch (error) {
@@ -117,7 +125,7 @@ export async function cambiarEstadoUsuario(id: string, activar: boolean): Promis
         cambios: { antes: { activo: actual.activo }, despues: { activo: activar } },
       });
       return actual.nombre;
-    });
+    }, PROTEGER_INVARIANTES);
     refrescar();
     return { ok: true, mensaje: `${nombre} ${activar ? "fue activado" : "fue desactivado y se cerraron sus sesiones"}.` };
   } catch (error) {

@@ -39,27 +39,40 @@ export async function registrarIntentoDesdeIp(ip: string): Promise<ResultadoLimi
   return { permitido: true };
 }
 
-/** ¿La cuenta está bloqueada temporalmente? */
-export function verificarBloqueoCuenta(bloqueadoHasta: Date | null): ResultadoLimite {
-  if (bloqueadoHasta && bloqueadoHasta.getTime() > Date.now()) {
-    return { permitido: false, minutosRestantes: minutosHasta(bloqueadoHasta.getTime()) };
+const noBloqueada = (ahora: Date) => ({ OR: [{ bloqueadoHasta: null }, { bloqueadoHasta: { lte: ahora } }] });
+
+/**
+ * Reserva un intento para la cuenta ANTES de verificar la contraseña.
+ *
+ * Es una sola actualización condicional (atómica): aunque lleguen muchas
+ * peticiones en paralelo, solo pasan las que caben en el máximo. Contar el
+ * intento después de verificar permitiría que una ráfaga simultánea probara
+ * decenas de contraseñas antes de que el bloqueo se activara.
+ */
+export async function reservarIntentoDeCuenta(usuarioId: string): Promise<ResultadoLimite> {
+  const ahora = new Date();
+  const { count } = await prisma.usuario.updateMany({
+    where: { id: usuarioId, intentosFallidos: { lt: LIMITE_CUENTA.maximoFallos }, ...noBloqueada(ahora) },
+    data: { intentosFallidos: { increment: 1 } },
+  });
+  if (count === 1) return { permitido: true };
+
+  const usuario = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { bloqueadoHasta: true } });
+  if (usuario?.bloqueadoHasta && usuario.bloqueadoHasta > ahora) {
+    return { permitido: false, minutosRestantes: minutosHasta(usuario.bloqueadoHasta.getTime()) };
   }
-  return { permitido: true };
+  // Cupo agotado por intentos simultáneos todavía en curso: se bloquea ya.
+  const hasta = new Date(ahora.getTime() + LIMITE_CUENTA.bloqueoMs);
+  await prisma.usuario.updateMany({ where: { id: usuarioId, ...noBloqueada(ahora) }, data: { intentosFallidos: 0, bloqueadoHasta: hasta } });
+  return { permitido: false, minutosRestantes: minutosHasta(hasta.getTime()) };
 }
 
-/** Suma un fallo; al llegar al máximo, bloquea la cuenta y reinicia el contador. */
+/** Tras una contraseña incorrecta: si se agotó el cupo, bloquea la cuenta y reinicia el contador. */
 export async function registrarFalloDeCuenta(usuarioId: string): Promise<void> {
-  const { intentosFallidos } = await prisma.usuario.update({
-    where: { id: usuarioId },
-    data: { intentosFallidos: { increment: 1 } },
-    select: { intentosFallidos: true },
+  await prisma.usuario.updateMany({
+    where: { id: usuarioId, intentosFallidos: { gte: LIMITE_CUENTA.maximoFallos } },
+    data: { intentosFallidos: 0, bloqueadoHasta: new Date(Date.now() + LIMITE_CUENTA.bloqueoMs) },
   });
-  if (intentosFallidos >= LIMITE_CUENTA.maximoFallos) {
-    await prisma.usuario.update({
-      where: { id: usuarioId },
-      data: { intentosFallidos: 0, bloqueadoHasta: new Date(Date.now() + LIMITE_CUENTA.bloqueoMs) },
-    });
-  }
 }
 
 /** Tras un inicio de sesión correcto: limpia fallos y registra el acceso. */

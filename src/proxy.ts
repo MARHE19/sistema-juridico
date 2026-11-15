@@ -8,6 +8,9 @@ import { tienePermiso, type Permiso } from "@/lib/permisos";
 /**
  * Primera barrera de seguridad, antes de renderizar cualquier página.
  *
+ *  - Content-Security-Policy con un nonce nuevo en cada petición: el navegador
+ *    solo ejecuta los scripts que lleven ese nonce (los de Next.js lo reciben
+ *    automáticamente). Un script inyectado por un atacante no lo tendría.
  *  - Rutas del panel: si no hay cookie de sesión, redirige al login
  *    (comprobación rápida, sin consultar la BD).
  *  - Rutas restringidas por rol: valida la sesión contra la BD y verifica
@@ -31,20 +34,59 @@ const RUTAS_POR_PERMISO: { prefijo: string; permiso: Permiso }[] = [
 
 const coincide = (ruta: string, prefijo: string) => ruta === prefijo || ruta.startsWith(`${prefijo}/`);
 
+/**
+ * Política de contenido. Los estilos admiten 'unsafe-inline' porque los
+ * componentes usan atributos style (anchos de barras, posiciones de menús);
+ * el riesgo real de XSS está en los scripts, y esos exigen el nonce.
+ */
+function politicaDeContenido(nonce: string): string {
+  const desarrollo = process.env.NODE_ENV === "development";
+  return [
+    "default-src 'self'",
+    // En desarrollo React necesita eval para reconstruir trazas de error.
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${desarrollo ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' blob: data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    // Sin upgrade-insecure-requests: rompería `npm start` en http://localhost.
+    // En producción el paso a HTTPS lo garantiza Strict-Transport-Security.
+  ].join("; ");
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const csp = politicaDeContenido(nonce);
+
+  /** Todas las respuestas llevan la política; Next.js la lee de la petición para firmar sus scripts. */
+  const conPolitica = (respuesta: NextResponse) => {
+    respuesta.headers.set("Content-Security-Policy", csp);
+    return respuesta;
+  };
+  const continuar = () => {
+    const cabeceras = new Headers(request.headers);
+    cabeceras.set("x-nonce", nonce);
+    cabeceras.set("Content-Security-Policy", csp);
+    return conPolitica(NextResponse.next({ request: { headers: cabeceras } }));
+  };
+
   if (RUTAS_PUBLICAS.some((r) => coincide(pathname, r))) {
-    return NextResponse.next();
+    return continuar();
   }
 
   const irAlLogin = () => {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+      return conPolitica(NextResponse.json({ error: "No autenticado" }, { status: 401 }));
     }
     const url = new URL("/login", request.url);
     url.searchParams.set("callbackUrl", `${pathname}${search}`);
-    return NextResponse.redirect(url);
+    return conPolitica(NextResponse.redirect(url));
   };
 
   if (!getSessionCookie(request, { cookiePrefix: PREFIJO_COOKIES })) {
@@ -59,13 +101,15 @@ export async function proxy(request: NextRequest) {
       return irAlLogin();
     }
     if (!tienePermiso(rol as Rol, restriccion.permiso)) {
-      return pathname.startsWith("/api/")
-        ? NextResponse.json({ error: "Sin permiso" }, { status: 403 })
-        : NextResponse.redirect(new URL("/acceso-denegado", request.url));
+      return conPolitica(
+        pathname.startsWith("/api/")
+          ? NextResponse.json({ error: "Sin permiso" }, { status: 403 })
+          : NextResponse.redirect(new URL("/acceso-denegado", request.url)),
+      );
     }
   }
 
-  return NextResponse.next();
+  return continuar();
 }
 
 export const config = {

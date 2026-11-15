@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Literata, Public_Sans } from "next/font/google";
+import { headers } from "next/headers";
 
 import { Proveedores } from "@/components/proveedores";
 
@@ -25,7 +26,9 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Nonce de la Content-Security-Policy (lo genera src/proxy.ts en cada petición).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
       lang="es-PE"
@@ -33,7 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${fuenteTexto.variable} ${fuenteTitulos.variable} ${fuenteCodigo.variable} h-full`}
     >
       <body className="min-h-full">
-        <Proveedores>{children}</Proveedores>
+        <Proveedores nonce={nonce}>{children}</Proveedores>
       </body>
     </html>
   );

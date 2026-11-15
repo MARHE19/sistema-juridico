@@ -43,11 +43,13 @@ export async function GET(_solicitud: Request, { params }: RouteContext<"/api/do
   }
 
   const nombreAscii = documento.nombreOriginal.normalize("NFD").replace(/[^\x20-\x7E]/g, "").replace(/["\\]/g, "");
+  // RFC 5987: encodeURIComponent deja sin codificar ' ( ) *, que no son válidos en filename*.
+  const nombreUtf8 = encodeURIComponent(documento.nombreOriginal).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return new Response(new Uint8Array(contenido), {
     headers: {
       "Content-Type": documento.tipoMime,
       "Content-Length": String(contenido.length),
-      "Content-Disposition": `attachment; filename="${nombreAscii || "documento"}"; filename*=UTF-8''${encodeURIComponent(documento.nombreOriginal)}`,
+      "Content-Disposition": `attachment; filename="${nombreAscii || "documento"}"; filename*=UTF-8''${nombreUtf8}`,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-store",
     },

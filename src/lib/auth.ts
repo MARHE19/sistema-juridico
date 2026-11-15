@@ -33,7 +33,7 @@ export const auth = betterAuth({
     enabled: true,
     disableSignUp: true, // solo el Administrador crea usuarios
     minPasswordLength: 8,
-    maxPasswordLength: 128,
+    maxPasswordLength: 72, // límite real de bcrypt (ver features/usuarios/esquemas.ts)
     password: { hash: hashearContrasena, verify: verificarContrasena }, // bcrypt
   },
 

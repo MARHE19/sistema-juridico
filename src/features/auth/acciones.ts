@@ -16,7 +16,7 @@ import {
   registrarAccesoExitoso,
   registrarFalloDeCuenta,
   registrarIntentoDesdeIp,
-  verificarBloqueoCuenta,
+  reservarIntentoDeCuenta,
 } from "./limite-intentos";
 
 const CREDENCIALES_INVALIDAS = "Correo o contraseña incorrectos.";
@@ -25,7 +25,7 @@ const CREDENCIALES_INVALIDAS = "Correo o contraseña incorrectos.";
  * Inicio de sesión. Orden de controles:
  *  1. Validación Zod de la entrada.
  *  2. Límite de intentos por IP.
- *  3. Bloqueo temporal de la cuenta.
+ *  3. Bloqueo temporal de la cuenta (el intento se reserva de forma atómica).
  *  4. Verificación de contraseña (bcrypt) y creación de sesión por Better Auth,
  *     que rechaza usuarios desactivados.
  * Los mensajes no revelan si un correo existe o no.
@@ -49,13 +49,10 @@ export async function iniciarSesion(
     return { mensaje: `Demasiados intentos desde tu red. Intenta de nuevo en ${limiteIp.minutosRestantes} min.` };
   }
 
-  const usuario = await prisma.usuario.findUnique({
-    where: { email },
-    select: { id: true, bloqueadoHasta: true },
-  });
+  const usuario = await prisma.usuario.findUnique({ where: { email }, select: { id: true } });
 
   if (usuario) {
-    const bloqueo = verificarBloqueoCuenta(usuario.bloqueadoHasta);
+    const bloqueo = await reservarIntentoDeCuenta(usuario.id);
     if (!bloqueo.permitido) {
       return {
         mensaje: `Por seguridad, el acceso a esta cuenta está pausado. Intenta de nuevo en ${bloqueo.minutosRestantes} min.`,

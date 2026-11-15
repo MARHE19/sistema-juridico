@@ -7,7 +7,7 @@ const cabecerasDeSeguridad = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }, // solo aplica bajo HTTPS
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+  // La Content-Security-Policy la pone src/proxy.ts: necesita un nonce distinto por petición.
 ];
 
 const nextConfig: NextConfig = {

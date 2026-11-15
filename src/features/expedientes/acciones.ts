@@ -255,6 +255,7 @@ export async function eliminarExpediente(id: string): Promise<EstadoFormulario> 
       const resoluciones = await tx.resolucion.updateMany({ where: vivos, ...marcar });
       const documentos = await tx.documento.updateMany({ where: vivos, ...marcar });
       const pagos = await tx.pago.updateMany({ where: vivos, ...marcar });
+      const tareas = await tx.tarea.updateMany({ where: vivos, ...marcar });
       await tx.expediente.update({ where: { id }, data: { deletedAt: ahora } });
 
       await registrarAuditoria(tx, {
@@ -270,6 +271,7 @@ export async function eliminarExpediente(id: string): Promise<EstadoFormulario> 
             resoluciones: resoluciones.count,
             documentos: documentos.count,
             pagos: pagos.count,
+            tareas: tareas.count,
           },
         },
       });

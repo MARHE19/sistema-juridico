@@ -4,7 +4,7 @@ import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
-import { registrarFalloDeCuenta, verificarBloqueoCuenta } from "@/features/auth/limite-intentos";
+import { registrarFalloDeCuenta, reservarIntentoDeCuenta } from "@/features/auth/limite-intentos";
 import { esquemaCambiarMiContrasena } from "@/features/usuarios/esquemas";
 import { ErrorDeNegocio, erroresDeValidacion, respuestaDeError } from "@/lib/acciones";
 import { diferencias, instantanea, registrarAuditoria } from "@/lib/auditoria";
@@ -28,8 +28,7 @@ export async function cambiarMiContrasena(_p: EstadoFormulario, fd: FormData): P
     const r = esquemaCambiarMiContrasena.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 
-    const estado = await prisma.usuario.findUnique({ where: { id: usuario.id }, select: { bloqueadoHasta: true } });
-    const bloqueo = verificarBloqueoCuenta(estado?.bloqueadoHasta ?? null);
+    const bloqueo = await reservarIntentoDeCuenta(usuario.id);
     if (!bloqueo.permitido) return { mensaje: `Demasiados intentos. Intenta de nuevo en ${bloqueo.minutosRestantes} min.` };
 
     try {
@@ -201,13 +200,14 @@ export async function restaurarExpediente(id: string): Promise<EstadoFormulario>
       const resoluciones = await tx.resolucion.updateMany({ where: marca, ...restaurar });
       const documentos = await tx.documento.updateMany({ where: marca, ...restaurar });
       const pagos = await tx.pago.updateMany({ where: marca, ...restaurar });
+      const tareas = await tx.tarea.updateMany({ where: marca, ...restaurar });
       await tx.expediente.update({ where: { id }, data: { deletedAt: null } });
 
       await registrarAuditoria(tx, {
         usuarioId: admin.id, accion: "RESTAURAR", entidad: "EXPEDIENTE", entidadId: id,
         cambios: {
           relacionadosRestaurados: {
-            partes: partes.count, audiencias: audiencias.count, resoluciones: resoluciones.count, documentos: documentos.count, pagos: pagos.count,
+            partes: partes.count, audiencias: audiencias.count, resoluciones: resoluciones.count, documentos: documentos.count, pagos: pagos.count, tareas: tareas.count,
           },
         },
       });

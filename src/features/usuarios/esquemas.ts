@@ -3,11 +3,17 @@ import { z } from "zod";
 import { Rol } from "@/generated/prisma/enums";
 import { textoRequerido } from "@/lib/validacion";
 
-/** Política de contraseñas: 10 a 128 caracteres, con al menos una letra y un número. */
+/** bcrypt solo considera los primeros 72 bytes: lo que pase de ahí se ignoraría en silencio. */
+const MAXIMO_BYTES_BCRYPT = 72;
+
+/** Política de contraseñas: 10 a 72 caracteres, con al menos una letra y un número. */
 export const contrasenaSegura = z
   .string({ error: "Ingresa una contraseña." })
   .min(10, { error: "Mínimo 10 caracteres." })
-  .max(128, { error: "Máximo 128 caracteres." })
+  .max(MAXIMO_BYTES_BCRYPT, { error: `Máximo ${MAXIMO_BYTES_BCRYPT} caracteres.` })
+  .refine((c) => new TextEncoder().encode(c).length <= MAXIMO_BYTES_BCRYPT, {
+    error: "Es demasiado larga: usa menos tildes o símbolos especiales.",
+  })
   .regex(/[A-Za-zÁÉÍÓÚáéíóúÑñ]/, { error: "Incluye al menos una letra." })
   .regex(/\d/, { error: "Incluye al menos un número." });
 

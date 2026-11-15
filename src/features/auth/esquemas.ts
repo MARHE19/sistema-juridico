@@ -16,12 +16,24 @@ export const esquemaInicioSesion = z.object({
 
 export type DatosInicioSesion = z.infer<typeof esquemaInicioSesion>;
 
+const ORIGEN_INTERNO = "http://interno.invalid";
+
 /**
  * Solo se aceptan rutas internas como destino tras el login (evita
  * redirecciones abiertas del tipo ?callbackUrl=https://sitio-malicioso.com).
+ *
+ * Se interpreta con el mismo analizador de URL que usa el navegador, así que
+ * también se rechazan variantes como "//sitio.com", "/\sitio.com" o
+ * "/<tab>/sitio.com" (el navegador elimina tabulaciones y saltos de línea).
  */
 export function destinoSeguro(valor: unknown): string {
-  if (typeof valor !== "string") return "/dashboard";
-  const esRutaInterna = valor.startsWith("/") && !valor.startsWith("//") && !valor.startsWith("/\\");
-  return esRutaInterna && valor !== "/login" ? valor : "/dashboard";
+  if (typeof valor !== "string" || !valor.startsWith("/") || valor.length > 512) return "/dashboard";
+  let url: URL;
+  try {
+    url = new URL(valor, ORIGEN_INTERNO);
+  } catch {
+    return "/dashboard";
+  }
+  if (url.origin !== ORIGEN_INTERNO || url.pathname === "/login") return "/dashboard";
+  return `${url.pathname}${url.search}${url.hash}`;
 }
