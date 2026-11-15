@@ -227,6 +227,9 @@ export async function obtenerDetalleExpediente(id: string) {
       eliminar: tienePermiso(usuario.rol, "expedientes:eliminar"),
       eliminarDetalle: tienePermiso(usuario.rol, "expedientes:eliminarDetalle"),
       verHistorial: tienePermiso(usuario.rol, "auditoria:ver"),
+      programarAudiencia: tienePermiso(usuario.rol, "audiencias:crear") && e.estado !== "CONCLUIDO",
+      subirDocumento: tienePermiso(usuario.rol, "documentos:subir"),
+      registrarPago: tienePermiso(usuario.rol, "pagos:crear"),
     },
   };
 }

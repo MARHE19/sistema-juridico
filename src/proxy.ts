@@ -17,7 +17,8 @@ import { tienePermiso, type Permiso } from "@/lib/permisos";
  * vuelven a verificar sesión y permisos (ver src/lib/sesion.ts).
  */
 
-const RUTAS_PUBLICAS = ["/login"];
+/** Sin cookie de sesión. /api/cron se protege con su propio secreto (CRON_SECRET). */
+const RUTAS_PUBLICAS = ["/login", "/api/cron"];
 
 /** Secciones completas que exigen un permiso específico. */
 const RUTAS_POR_PERMISO: { prefijo: string; permiso: Permiso }[] = [

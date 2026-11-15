@@ -51,6 +51,32 @@ export function fechaDesdeInput(valor: string): Date {
   return new Date(`${valor}T00:00:00.000Z`);
 }
 
+/** "2026-11-16" + "09:30" (hora de Lima, UTC-5 sin horario de verano) → Date. */
+export function fechaHoraDesdeInputs(fecha: string, hora: string): Date {
+  return new Date(`${fecha}T${hora}:00-05:00`);
+}
+
+/** Date → { fecha: "2026-11-16", hora: "09:30" } en hora de Lima (para inputs). */
+export function partesFechaHoraLima(fecha: Date): { fecha: string; hora: string } {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: ZONA_HORARIA, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+    }).formatToParts(fecha).map((x) => [x.type, x.value]),
+  );
+  return { fecha: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour === "24" ? "00" : p.hour}:${p.minute}` };
+}
+
+/** Días calendario (en Lima) desde hoy hasta la fecha: 0 = hoy, 1 = mañana, -1 = ayer. */
+export function diasDesdeHoy(fecha: Date): number {
+  const dia = (d: Date) => Date.parse(`${partesFechaHoraLima(d).fecha}T00:00:00Z`);
+  return Math.round((dia(fecha) - dia(new Date())) / 86_400_000);
+}
+
+/** Hora de Lima → "09:30" */
+export function horaLima(fecha: Date): string {
+  return partesFechaHoraLima(fecha).hora;
+}
+
 /** Hoy en Lima como "YYYY-MM-DD". */
 export function hoyEnLima(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: ZONA_HORARIA }).format(new Date());

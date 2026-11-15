@@ -61,11 +61,31 @@ export const correoOpcional = z
   .transform((v) => (v ? v : undefined))
   .pipe(z.email({ error: "Correo no válido." }).optional());
 
+/** Reglas del documento de identidad peruano. Devuelve el mensaje de error o null. */
+export function errorDocumentoIdentidad(tipo: string | undefined, numero: string | undefined): string | null {
+  if (!tipo || !numero) return null;
+  if (tipo === "DNI" && !/^\d{8}$/.test(numero)) return "El DNI tiene 8 dígitos.";
+  if (tipo === "RUC" && !/^(10|15|17|20)\d{9}$/.test(numero)) return "El RUC tiene 11 dígitos (10…, 15…, 17… o 20…).";
+  if (tipo === "CE" && !/^[A-Za-z0-9]{8,12}$/.test(numero)) return "El carné de extranjería tiene de 8 a 12 caracteres.";
+  if (tipo === "PASAPORTE" && !/^[A-Za-z0-9]{6,12}$/.test(numero)) return "El pasaporte tiene de 6 a 12 caracteres.";
+  return null;
+}
+
+/** Teléfono opcional: fijo o celular peruano, admite espacios y prefijo +51. */
+export const telefonoOpcional = z
+  .string()
+  .trim()
+  .optional()
+  .transform((v) => (v ? v.replace(/\s+/g, " ") : undefined))
+  .refine((v) => v === undefined || /^(\+51 ?)?[\d ]{7,13}$/.test(v), { error: "Teléfono no válido (ej. 987 654 321 o 01 276 4410)." });
+
 /** Convierte un objeto plano en FormData (para enviar a una server action). */
 export function aFormData(datos: Record<string, unknown>): FormData {
   const fd = new FormData();
   for (const [clave, valor] of Object.entries(datos)) {
-    if (valor !== undefined && valor !== null) fd.set(clave, String(valor));
+    if (valor === undefined || valor === null) continue;
+    if (typeof Blob !== "undefined" && valor instanceof Blob) fd.set(clave, valor); // archivos
+    else fd.set(clave, String(valor));
   }
   return fd;
 }

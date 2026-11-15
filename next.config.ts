@@ -18,6 +18,12 @@ const nextConfig: NextConfig = {
    */
   cacheComponents: false,
   poweredByHeader: false,
+  experimental: {
+    // Subida de documentos: hasta 20 MB por archivo (+ margen del formulario).
+    // El tamaño real permitido lo valida el servidor según la configuración.
+    serverActions: { bodySizeLimit: "22mb" },
+    proxyClientMaxBodySize: "22mb",
+  },
   turbopack: {
     rules: {
       "*.css": {

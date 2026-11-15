@@ -10,7 +10,12 @@ import { Insignia } from "@/components/insignia";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BotonProgramarAudiencia } from "@/features/audiencias/components/formulario-audiencia";
+import type { ExpedienteSeleccion } from "@/features/catalogos/consultas";
+import { BotonSubirDocumento } from "@/features/documentos/components/formularios-documento";
+import { tamanoMaximoArchivoMb } from "@/features/documentos/consultas";
 import { NOMBRES_ESPECIALIDAD } from "@/features/expedientes/codigo";
+import { BotonRegistrarPago } from "@/features/pagos/components/formulario-pago";
 import { AccionesExpediente } from "@/features/expedientes/components/acciones-expediente";
 import { InsigniaEstadoExpediente } from "@/features/expedientes/components/insignia-estado";
 import { SeccionPartes } from "@/features/expedientes/components/seccion-partes";
@@ -34,7 +39,7 @@ function Dato({ etiqueta, children, ancho }: { etiqueta: string; children: React
   return (
     <div className={ancho ? "flex min-w-0 flex-col gap-0.5 sm:col-span-2" : "flex min-w-0 flex-col gap-0.5"}>
       <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
-      <dd className="font-medium [overflow-wrap:anywhere]">{children}</dd>
+      <dd className="font-medium wrap-anywhere">{children}</dd>
     </div>
   );
 }
@@ -44,7 +49,16 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
   const { id } = await params;
   const e = await obtenerDetalleExpediente(id);
   if (!e) notFound();
-  const historial = e.permisos.verHistorial ? await obtenerHistorialExpediente(id) : [];
+  const [historial, maximoMb] = await Promise.all([
+    e.permisos.verHistorial ? obtenerHistorialExpediente(id) : Promise.resolve([]),
+    tamanoMaximoArchivoMb(),
+  ]);
+
+  // Este expediente como opción fija para los formularios de audiencia, documento y pago.
+  const esteExpediente: ExpedienteSeleccion = {
+    id: e.id, codigo: e.codigo, estado: e.estado, clienteId: e.cliente.id, cliente: e.cliente.nombre,
+  };
+  const barraAccion = (contenido: React.ReactNode) => <div className="mb-3 flex justify-end">{contenido}</div>;
 
   const { pactado, pagado, saldo } = e.honorarios;
   const avance = pactado > 0 ? Math.min(100, Math.round((pagado / pactado) * 100)) : 0;
@@ -156,6 +170,8 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
             </TabsContent>
 
             <TabsContent value="audiencias" className="pt-3">
+              {e.permisos.programarAudiencia &&
+                barraAccion(<BotonProgramarAudiencia expedientes={[esteExpediente]} expedienteFijo={e.id} variante="outline" />)}
               {e.audiencias.length === 0 ? (
                 <EstadoVacio titulo="Sin audiencias registradas." />
               ) : (
@@ -202,6 +218,10 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
             </TabsContent>
 
             <TabsContent value="documentos" className="pt-3">
+              {e.permisos.subirDocumento &&
+                barraAccion(
+                  <BotonSubirDocumento expedientes={[esteExpediente]} expedienteFijo={e.id} maximoMb={maximoMb} variante="outline" />,
+                )}
               {e.documentos.length === 0 ? (
                 <EstadoVacio titulo="Sin documentos adjuntos." />
               ) : (
@@ -219,7 +239,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
                     <TableBody>
                       {e.documentos.map((d) => (
                         <TableRow key={d.id}>
-                          <TableCell className="font-medium [overflow-wrap:anywhere]">{d.nombreOriginal}</TableCell>
+                          <TableCell className="font-medium wrap-anywhere">{d.nombreOriginal}</TableCell>
                           <TableCell className="hidden sm:table-cell">{CATEGORIAS_DOCUMENTO[d.categoria]}</TableCell>
                           <TableCell className="text-right tabular-nums">{kb(d.tamanoBytes)}</TableCell>
                           <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
@@ -243,6 +263,15 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
             </TabsContent>
 
             <TabsContent value="pagos" className="pt-3">
+              {e.permisos.registrarPago &&
+                barraAccion(
+                  <BotonRegistrarPago
+                    clientes={[{ id: e.cliente.id, nombre: e.cliente.nombre, tipoDocumento: e.cliente.tipoDocumento, numeroDocumento: e.cliente.numeroDocumento }]}
+                    expedientes={[esteExpediente]}
+                    expedienteFijo={esteExpediente}
+                    variante="outline"
+                  />,
+                )}
               {e.pagos.length === 0 ? (
                 <EstadoVacio titulo="Sin pagos registrados." />
               ) : (

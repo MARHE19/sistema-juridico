@@ -8,6 +8,7 @@ import {
   TipoResolucion,
 } from "@/generated/prisma/enums";
 import {
+  errorDocumentoIdentidad,
   fechaOpcional,
   fechaRequerida,
   idRegistro,
@@ -106,12 +107,8 @@ export const esquemaParte = z
     if (d.numeroDocumento && !d.tipoDocumento) {
       ctx.addIssue({ code: "custom", path: ["tipoDocumento"], message: "Indica el tipo de documento." });
     }
-    if (d.tipoDocumento === "DNI" && d.numeroDocumento && !/^\d{8}$/.test(d.numeroDocumento)) {
-      ctx.addIssue({ code: "custom", path: ["numeroDocumento"], message: "El DNI tiene 8 dígitos." });
-    }
-    if (d.tipoDocumento === "RUC" && d.numeroDocumento && !/^(10|15|17|20)\d{9}$/.test(d.numeroDocumento)) {
-      ctx.addIssue({ code: "custom", path: ["numeroDocumento"], message: "El RUC tiene 11 dígitos (10…, 20…)." });
-    }
+    const errorDocumento = errorDocumentoIdentidad(d.tipoDocumento, d.numeroDocumento);
+    if (errorDocumento) ctx.addIssue({ code: "custom", path: ["numeroDocumento"], message: errorDocumento });
   });
 
 export type EntradaParte = z.input<typeof esquemaParte>;
