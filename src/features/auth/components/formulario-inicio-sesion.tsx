@@ -15,7 +15,7 @@ type Salida = z.output<typeof esquemaInicioSesion>;
 // Colores fijos del diseño del login (no dependen del tema claro/oscuro del panel).
 // Alto 52px y texto de 16px para que iOS no haga zoom al enfocar.
 const claseInput =
-  "h-[52px] w-full rounded-xl border border-[#CDD2DC] bg-white px-4 text-base text-[#0E1C44] transition-colors placeholder:text-[#8A92A6] focus-visible:border-[#1E40AF] focus-visible:outline-2 focus-visible:outline-[#1E40AF] aria-invalid:border-[#B42318]";
+  "h-13 w-full rounded-xl border border-[#CDD2DC] bg-white px-4 text-base text-[#0E1C44] transition-colors placeholder:text-[#8A92A6] focus-visible:border-[#1E40AF] focus-visible:outline-2 focus-visible:outline-[#1E40AF] aria-invalid:border-[#B42318]";
 
 export function FormularioInicioSesion({ callbackUrl }: { callbackUrl?: string }) {
   const [estado, accion, pendiente] = useActionState(iniciarSesion, {});
@@ -43,7 +43,7 @@ export function FormularioInicioSesion({ callbackUrl }: { callbackUrl?: string }
   const errorPassword = errors.password?.message ?? estado.errores?.password?.[0];
 
   return (
-    <form onSubmit={enviar} noValidate className="flex flex-col gap-5">
+    <form onSubmit={enviar} noValidate className="flex flex-col gap-5 lg:gap-[clamp(14px,2.4dvh,20px)]">
       <div className="flex flex-col gap-2">
         <label htmlFor="email" className="text-sm font-semibold">
           Correo institucional
@@ -109,7 +109,7 @@ export function FormularioInicioSesion({ callbackUrl }: { callbackUrl?: string }
       <button
         type="submit"
         disabled={pendiente}
-        className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#1E40AF] text-base font-semibold text-white transition-colors hover:bg-[#172F80] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-70"
+        className="inline-flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-[#1E40AF] text-base font-semibold text-white transition-colors hover:bg-[#172F80] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-70"
       >
         {pendiente && <Loader2 className="size-5 animate-spin" aria-hidden />}
         {pendiente ? "Verificando…" : "Ingresar"}
