@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
+import { Source_Serif_4 } from "next/font/google";
 import { redirect } from "next/navigation";
 
-import { Marca } from "@/components/marca";
+import { CourthouseIllustration, IconoBalanza } from "@/components/auth/CourthouseIllustration";
 import { FormularioInicioSesion } from "@/features/auth/components/formulario-inicio-sesion";
 import { destinoSeguro } from "@/features/auth/esquemas";
 import { obtenerUsuarioActual } from "@/lib/sesion";
 
 export const metadata: Metadata = { title: "Iniciar sesión" };
+
+// Serif propia del login (títulos y frase del panel de marca).
+const fuenteSerif = Source_Serif_4({ subsets: ["latin"], weight: ["600", "700"], variable: "--fuente-login-serif" });
+const serif = "font-(family-name:--fuente-login-serif)";
 
 export default async function PaginaInicioSesion({ searchParams }: PageProps<"/login">) {
   const { callbackUrl } = await searchParams;
@@ -16,18 +21,47 @@ export default async function PaginaInicioSesion({ searchParams }: PageProps<"/l
   if (await obtenerUsuarioActual()) redirect(destino);
 
   return (
-    <main className="grid min-h-svh place-items-center bg-background px-4 py-10">
-      <div className="flex w-full max-w-md flex-col gap-6 rounded-2xl border bg-card p-8 shadow-xl shadow-slate-900/10">
-        <Marca subtitulo="Sistema de gestión de procesos judiciales" />
-        <div>
-          <h1 className="font-heading text-2xl font-bold">Iniciar sesión</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Ingresa con tu cuenta del estudio.</p>
+    // Mobile-first: columna en celular y tablet; dos columnas desde lg.
+    <main
+      className={`${fuenteSerif.variable} flex min-h-dvh flex-col bg-[#F3F4F7] font-sans text-[#0E1C44] lg:grid lg:grid-cols-[1.08fr_1fr]`}
+    >
+      {/* Panel de marca */}
+      <section className="flex flex-col items-center gap-4 bg-[#0E1C44] px-5 pt-10 pb-14 text-center md:flex-row-reverse md:items-center md:gap-8 md:px-10 md:pt-12 md:pb-28 md:text-left lg:flex-col lg:justify-center lg:gap-10 lg:px-12 lg:py-16 lg:text-center">
+        <div className="w-full max-w-[180px] md:max-w-[340px] md:min-w-0 md:flex-1 lg:w-full lg:max-w-[520px] lg:flex-none">
+          <CourthouseIllustration className="h-auto w-full" />
         </div>
-        <FormularioInicioSesion callbackUrl={destino} />
-        <p className="border-t pt-4 text-xs text-muted-foreground">
-          ¿Olvidaste tu contraseña? Solicita al administrador del estudio que la restablezca.
+        <p
+          className={`${serif} max-w-[22ch] text-[20px] leading-snug font-semibold text-balance text-white md:max-w-none md:min-w-0 md:flex-1 md:text-[32px] md:leading-tight lg:max-w-[18ch] lg:flex-none lg:text-[36px]`}
+        >
+          Cada expediente, cada audiencia y cada plazo, bajo control.
         </p>
-      </div>
+      </section>
+
+      {/* Panel del formulario */}
+      <section className="relative -mt-6 flex-1 rounded-t-3xl bg-white px-5 pt-8 pb-10 md:-mt-16 md:flex-none md:rounded-none md:bg-transparent md:px-6 md:pt-0 md:pb-12 lg:mt-0 lg:flex lg:items-center lg:justify-center lg:px-12 lg:py-12">
+        <div className="mx-auto flex w-full flex-col gap-6 md:max-w-[520px] md:rounded-[20px] md:border md:border-[#E3E6EC] md:bg-white md:p-10 md:shadow-[0_16px_40px_-16px_rgba(14,28,68,0.22)] lg:max-w-[440px]">
+          <div className="flex items-center gap-3">
+            <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#C9A04A]">
+              <IconoBalanza className="size-6" />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className={`${serif} text-lg font-bold`}>García Ruiz</div>
+              <div className="text-[13px] text-[#4B5468]">Sistema de gestión de procesos judiciales</div>
+            </div>
+          </div>
+
+          <div>
+            <h1 className={`${serif} text-[28px] leading-tight font-bold`}>Iniciar sesión</h1>
+            <p className="mt-1.5 text-[15px] text-[#4B5468]">Ingresa con tu cuenta del estudio.</p>
+          </div>
+
+          <FormularioInicioSesion callbackUrl={destino} />
+
+          <p className="border-t border-[#E3E6EC] pt-5 text-[13px] leading-relaxed text-[#4B5468]">
+            ¿Olvidaste tu contraseña? Solicita al administrador del estudio que la restablezca.
+          </p>
+        </div>
+      </section>
     </main>
   );
 }
