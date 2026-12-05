@@ -50,3 +50,6 @@ next-env.d.ts
 
 # documentación interna del proyecto (solo local, no se publica)
 /docs/
+
+# respaldos de la base de datos (contienen datos reales)
+/backups/

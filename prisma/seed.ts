@@ -5,7 +5,8 @@
  *
  * ADVERTENCIA: borra todos los datos existentes (y los documentos guardados)
  * antes de insertar. Por eso:
- *  - se niega a ejecutarse con NODE_ENV=production;
+ *  - se niega a ejecutarse con NODE_ENV=production o sobre el schema "public",
+ *    que es el de producción (el entorno local usa el schema "desarrollo");
  *  - si la base ya tiene datos, exige confirmar con SEED_CONFIRMAR, cuyo valor
  *    incluye la fecha de hoy: una confirmación olvidada en el .env deja de
  *    servir al día siguiente. El mensaje muestra el comando exacto.
@@ -29,7 +30,7 @@ import {
 import { construirCodigoExpediente } from "../src/features/expedientes/codigo";
 import { guardarArchivo, usaBlob, vaciarAlmacenamiento } from "../src/lib/almacenamiento";
 import { hashearContrasena } from "../src/lib/contrasena";
-import { prisma } from "../src/lib/db";
+import { prisma, SCHEMA_BD } from "../src/lib/db";
 
 // ───────────────────────────── Fechas (America/Lima, UTC-5) ─────────────────
 
@@ -108,9 +109,8 @@ async function limpiarBaseDeDatos() {
 // ───────────────────────────── Candado ──────────────────────────────────────
 
 /**
- * La base es una sola para el entorno local y para Vercel: correr el seed por
- * error borraría lo creado en la versión publicada. Si hay datos, se exige
- * una confirmación explícita y válida solo por el día de hoy.
+ * Segunda barrera (la primera es no aceptar el schema "public"): si el schema
+ * ya tiene datos, se exige una confirmación explícita y válida solo por hoy.
  */
 async function confirmarBorrado() {
   const [usuarios, expedientes, clientes, pagos, documentos] = await Promise.all([
@@ -126,10 +126,9 @@ async function confirmarBorrado() {
   if (process.env.SEED_CONFIRMAR === clave) return;
 
   console.error(`
-  ⚠  La base de datos YA TIENE DATOS y el seed los borraría TODOS:
+  ⚠  El schema "${SCHEMA_BD}" YA TIENE DATOS y el seed los borraría TODOS:
        ${usuarios} usuarios · ${clientes} clientes · ${expedientes} expedientes · ${pagos} pagos · ${documentos} documentos
      ${usaBlob() ? "y también los archivos guardados en Vercel Blob" : "y los archivos de storage/documentos"}.
-     Si Vercel usa esta misma base, también se pierde lo creado allí.
 
   Para confirmar (válido solo hoy), ejecuta:
      PowerShell:  $env:SEED_CONFIRMAR="${clave}"; npm run db:seed; Remove-Item Env:SEED_CONFIRMAR
@@ -144,6 +143,13 @@ async function main() {
   if (process.env.NODE_ENV === "production") {
     throw new Error("El seed borra todos los datos: no se ejecuta en producción.");
   }
+  if (SCHEMA_BD === "public") {
+    throw new Error(
+      'El schema "public" es el de producción y el seed lo borraría. ' +
+        "Usa ?schema=desarrollo en DATABASE_URL y DIRECT_URL (ver README, «Entornos»).",
+    );
+  }
+  console.log(`Schema de destino: "${SCHEMA_BD}"`);
   const contrasenaPrueba = process.env.SEED_PASSWORD;
   if (!contrasenaPrueba || contrasenaPrueba.length < 8) {
     throw new Error("Define SEED_PASSWORD (mínimo 8 caracteres) en el archivo .env.");

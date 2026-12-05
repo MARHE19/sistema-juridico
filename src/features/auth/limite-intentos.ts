@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/lib/db";
+import { prisma, tablaSql } from "@/lib/db";
 
 /**
  * Límite de intentos de inicio de sesión en dos capas:
@@ -24,13 +24,13 @@ export async function registrarIntentoDesdeIp(ip: string): Promise<ResultadoLimi
   const clave = `login:ip:${ip}`;
 
   const [fila] = await prisma.$queryRaw<{ count: number; lastRequest: bigint }[]>`
-    INSERT INTO limites_solicitud (id, key, count, "lastRequest")
+    INSERT INTO ${tablaSql("limites_solicitud")} AS ls (id, key, count, "lastRequest")
     VALUES (gen_random_uuid()::text, ${clave}, 1, ${ahora})
     ON CONFLICT (key) DO UPDATE SET
-      count = CASE WHEN limites_solicitud."lastRequest" < ${inicioVentana}
-                   THEN 1 ELSE limites_solicitud.count + 1 END,
-      "lastRequest" = CASE WHEN limites_solicitud."lastRequest" < ${inicioVentana}
-                   THEN ${ahora} ELSE limites_solicitud."lastRequest" END
+      count = CASE WHEN ls."lastRequest" < ${inicioVentana}
+                   THEN 1 ELSE ls.count + 1 END,
+      "lastRequest" = CASE WHEN ls."lastRequest" < ${inicioVentana}
+                   THEN ${ahora} ELSE ls."lastRequest" END
     RETURNING count, "lastRequest"`;
 
   if (fila && fila.count > LIMITE_IP.maximo) {
