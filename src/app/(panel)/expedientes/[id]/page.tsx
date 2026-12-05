@@ -13,6 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BotonProgramarAudiencia } from "@/features/audiencias/components/formulario-audiencia";
 import type { ExpedienteSeleccion } from "@/features/catalogos/consultas";
 import { BotonSubirDocumento } from "@/features/documentos/components/formularios-documento";
+import { SeccionEquipo } from "@/features/equipo/components/seccion-equipo";
+import { candidatosParaEquipo } from "@/features/equipo/consultas";
 import { tamanoMaximoArchivoMb } from "@/features/documentos/consultas";
 import { NOMBRES_ESPECIALIDAD } from "@/features/expedientes/codigo";
 import { BotonRegistrarPago } from "@/features/pagos/components/formulario-pago";
@@ -29,6 +31,7 @@ import {
   MODALIDADES_AUDIENCIA,
 } from "@/lib/etiquetas";
 import { fechaDia, fechaHora, soles } from "@/lib/formato";
+import { NOMBRES_RELACION } from "@/lib/permisos";
 import { requerirPermiso } from "@/lib/sesion";
 
 export const metadata: Metadata = { title: "Ficha del expediente" };
@@ -49,9 +52,10 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
   const { id } = await params;
   const e = await obtenerDetalleExpediente(id);
   if (!e) notFound();
-  const [historial, maximoMb] = await Promise.all([
+  const [historial, maximoMb, candidatos] = await Promise.all([
     e.permisos.verHistorial ? obtenerHistorialExpediente(id) : Promise.resolve([]),
     tamanoMaximoArchivoMb(),
+    e.permisos.compartir ? candidatosParaEquipo(id) : Promise.resolve([]),
   ]);
 
   // Este expediente como opción fija para los formularios de audiencia, documento y pago.
@@ -73,6 +77,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
         descripcion={
           <span className="flex flex-wrap items-center gap-2">
             <InsigniaEstadoExpediente estado={e.estado} />
+            <Insignia tono={e.relacion === "LECTURA" ? "neutro" : "violeta"}>Tu acceso: {NOMBRES_RELACION[e.relacion]}</Insignia>
             {e.cliente.nombre} · {NOMBRES_ESPECIALIDAD[e.especialidad]} · {e.materia}
           </span>
         }
@@ -82,6 +87,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
             codigo={e.codigo}
             puedeEditar={e.permisos.editar}
             puedeEliminar={e.permisos.eliminar}
+            puedeVerPagos={e.permisos.verPagos}
           />
         }
       />
@@ -159,6 +165,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
                 <TabsTrigger value="resoluciones">Resoluciones ({e.resoluciones.length})</TabsTrigger>
                 <TabsTrigger value="documentos">Documentos ({e.documentos.length})</TabsTrigger>
                 {e.permisos.verPagos && <TabsTrigger value="pagos">Pagos ({e.pagos.length})</TabsTrigger>}
+                <TabsTrigger value="equipo">Equipo ({e.equipo.length + 1})</TabsTrigger>
                 {e.permisos.verHistorial && <TabsTrigger value="historial">Historial</TabsTrigger>}
               </TabsList>
             </div>
@@ -307,6 +314,16 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
               )}
             </TabsContent>
             )}
+
+            <TabsContent value="equipo" className="pt-3">
+              <SeccionEquipo
+                expedienteId={e.id}
+                responsable={e.abogadoResponsable}
+                equipo={e.equipo}
+                candidatos={candidatos}
+                puedeCompartir={e.permisos.compartir}
+              />
+            </TabsContent>
 
             {e.permisos.verHistorial && (
               <TabsContent value="historial" className="pt-3">

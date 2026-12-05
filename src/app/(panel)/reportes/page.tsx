@@ -6,17 +6,22 @@ import { NOMBRES_ESPECIALIDAD } from "@/features/expedientes/codigo";
 import { TarjetaReporte } from "@/features/reportes/components/tarjeta-reporte";
 import { ESTADOS_EXPEDIENTE, opciones } from "@/lib/etiquetas";
 import { diaRelativo, hoyEnLima } from "@/lib/formato";
+import { tienePermiso } from "@/lib/permisos";
 import { requerirPermiso } from "@/lib/sesion";
 
 export const metadata: Metadata = { title: "Reportes" };
 
 export default async function PaginaReportes() {
-  await requerirPermiso("reportes:ver");
-  const expedientes = await expedientesParaSeleccion("ver");
+  const usuario = await requerirPermiso("reportes:ver");
+  // Cada reporte se limita a lo que el usuario ve; los de pagos, a los
+  // expedientes cuyos pagos puede ver (y se ocultan si no ve ninguno).
+  const [expedientes, conPagos] = await Promise.all([expedientesParaSeleccion("ver"), expedientesParaSeleccion("verPagos")]);
+  const verPagos = tienePermiso(usuario.rol, "pagos:sinExpediente") || conPagos.length > 0;
   const hoy = hoyEnLima();
   const inicioMes = `${hoy.slice(0, 7)}-01`;
   const en30 = diaRelativo(30);
-  const listaExpedientes = expedientes.map((e) => ({ valor: e.id, etiqueta: e.codigo, detalle: e.cliente }));
+  const lista = (filas: typeof expedientes) => filas.map((e) => ({ valor: e.id, etiqueta: e.codigo, detalle: e.cliente }));
+  const listaExpedientes = lista(expedientes);
 
   return (
     <>
@@ -43,6 +48,8 @@ export default async function PaginaReportes() {
             { tipo: "fecha", nombre: "hasta", etiqueta: "Hasta", inicial: en30 },
           ]}
         />
+        {verPagos && (
+        <>
         <TarjetaReporte
           reporte="pagos"
           titulo="Pagos recibidos"
@@ -61,8 +68,10 @@ export default async function PaginaReportes() {
           reporte="estado-cuenta"
           titulo="Estado de cuenta de un expediente"
           descripcion="Detalle de pagos y saldo, para entregar al cliente."
-          filtros={[{ tipo: "select", nombre: "expediente", etiqueta: "Expediente", opciones: listaExpedientes, requerido: true }]}
+          filtros={[{ tipo: "select", nombre: "expediente", etiqueta: "Expediente", opciones: lista(conPagos), requerido: true }]}
         />
+        </>
+        )}
         <TarjetaReporte
           reporte="ficha"
           titulo="Ficha del expediente"

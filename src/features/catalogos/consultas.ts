@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Rol } from "@/generated/prisma/enums";
-import { accesoVigente, clientesVisibles, expedientesDondePuede, expedientesVisibles } from "@/lib/acceso";
+import { accesoVigente, clientesVisibles, expedientesConPagos, expedientesDondePuede, expedientesVisibles } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { autorizar } from "@/lib/sesion";
 
@@ -12,12 +12,13 @@ import { autorizar } from "@/lib/sesion";
  */
 
 /** Para qué se elige el expediente; cada uso exige un permiso distinto. */
-export type UsoExpediente = "ver" | "editarContenido" | "crearTareas" | "gestionarPagos";
+export type UsoExpediente = "ver" | "verPagos" | "editarContenido" | "crearTareas" | "gestionarPagos";
 
 export async function expedientesParaSeleccion(uso: UsoExpediente) {
   const usuario = await autorizar("expedientes:ver");
   const filas = await prisma.expediente.findMany({
-    where: uso === "ver" ? expedientesVisibles(usuario) : expedientesDondePuede(usuario, uso),
+    where:
+      uso === "ver" ? expedientesVisibles(usuario) : uso === "verPagos" ? expedientesConPagos(usuario) : expedientesDondePuede(usuario, uso),
     orderBy: [{ anio: "desc" }, { numero: "desc" }],
     select: { id: true, codigo: true, estado: true, clienteId: true, cliente: { select: { nombre: true } } },
   });

@@ -14,11 +14,13 @@ export function AccionesExpediente({
   codigo,
   puedeEditar,
   puedeEliminar,
+  puedeVerPagos,
 }: {
   id: string;
   codigo: string;
   puedeEditar: boolean;
   puedeEliminar: boolean;
+  puedeVerPagos: boolean;
 }) {
   const router = useRouter();
 
@@ -27,9 +29,11 @@ export function AccionesExpediente({
       <a href={`/api/reportes/ficha?formato=pdf&expediente=${id}`} className={buttonVariants({ variant: "outline", size: "lg" })}>
         <FileDown aria-hidden /> Ficha PDF
       </a>
-      <a href={`/api/reportes/estado-cuenta?formato=pdf&expediente=${id}`} className={buttonVariants({ variant: "outline", size: "lg" })}>
-        <Receipt aria-hidden /> Estado de cuenta
-      </a>
+      {puedeVerPagos && (
+        <a href={`/api/reportes/estado-cuenta?formato=pdf&expediente=${id}`} className={buttonVariants({ variant: "outline", size: "lg" })}>
+          <Receipt aria-hidden /> Estado de cuenta
+        </a>
+      )}
       {puedeEditar && (
         <Link href={`/expedientes/${id}/editar`} className={buttonVariants({ variant: "outline", size: "lg" })}>
           <Pencil aria-hidden /> Editar
