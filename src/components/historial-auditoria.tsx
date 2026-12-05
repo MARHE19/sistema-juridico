@@ -32,7 +32,7 @@ const CAMPOS: Record<string, string> = {
   codigo: "Código", numero: "Número", incidente: "Incidente", anio: "Año", especialidad: "Especialidad",
   materia: "Materia", sumilla: "Sumilla", estado: "Estado", honorariosPactados: "Honorarios pactados",
   fechaInicio: "Fecha de inicio", fechaConclusion: "Fecha de conclusión", observaciones: "Observaciones",
-  clienteId: "Cliente", juzgadoId: "Juzgado", abogadoId: "Abogado", etapaId: "Etapa procesal",
+  clienteId: "Cliente", juzgadoId: "Juzgado", abogadoId: "Abogado responsable", abogadoResponsableId: "Abogado responsable", etapaId: "Etapa procesal",
   tipo: "Tipo / rol", nombre: "Nombre", tipoDocumento: "Tipo de documento", numeroDocumento: "N.° de documento",
   abogado: "Abogado", fechaEmision: "Emisión", fechaNotificacion: "Notificación", monto: "Monto",
 };

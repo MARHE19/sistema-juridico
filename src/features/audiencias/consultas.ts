@@ -50,7 +50,7 @@ export async function listarAudiencias(f: FiltrosAudiencias) {
       select: {
         id: true, expedienteId: true, tipo: true, fechaHora: true, modalidad: true, lugar: true, estado: true, resultado: true, alertaEnviadaAt: true,
         expediente: {
-          select: { id: true, codigo: true, cliente: { select: { nombre: true } }, juzgado: { select: { nombre: true } }, abogado: { select: { nombre: true } } },
+          select: { id: true, codigo: true, cliente: { select: { nombre: true } }, juzgado: { select: { nombre: true } }, abogadoResponsable: { select: { nombre: true } } },
         },
       },
     }),

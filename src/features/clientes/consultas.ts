@@ -56,7 +56,7 @@ export async function obtenerDetalleCliente(id: string) {
       expedientes: {
         where: { deletedAt: null },
         orderBy: [{ anio: "desc" }, { numero: "desc" }],
-        select: { id: true, codigo: true, materia: true, estado: true, honorariosPactados: true, abogado: { select: { nombre: true } } },
+        select: { id: true, codigo: true, materia: true, estado: true, honorariosPactados: true, abogadoResponsable: { select: { nombre: true } } },
       },
       pagos: {
         where: { deletedAt: null },

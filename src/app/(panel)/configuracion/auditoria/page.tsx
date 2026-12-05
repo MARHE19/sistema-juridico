@@ -22,7 +22,7 @@ const ACCIONES: Record<AccionAuditoria, { etiqueta: string; tono: "exito" | "inf
 const ENTIDADES: Record<EntidadAuditada, string> = {
   USUARIO: "Usuario", CLIENTE: "Cliente", EXPEDIENTE: "Expediente", PARTE: "Parte", AUDIENCIA: "Audiencia",
   RESOLUCION: "Resolución", PAGO: "Pago", DOCUMENTO: "Documento", TAREA: "Tarea", JUZGADO: "Juzgado",
-  ETAPA_PROCESAL: "Etapa procesal", CONFIGURACION: "Configuración",
+  ETAPA_PROCESAL: "Etapa procesal", CONFIGURACION: "Configuración", ACCESO_EXPEDIENTE: "Acceso a expediente",
 };
 
 export default async function PaginaAuditoria({ searchParams }: PageProps<"/configuracion/auditoria">) {

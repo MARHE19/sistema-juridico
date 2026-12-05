@@ -50,7 +50,7 @@ export async function procesarAlertasDeAudiencias(): Promise<ResultadoAlertas> {
             codigo: true,
             cliente: { select: { nombre: true } },
             juzgado: { select: { nombre: true } },
-            abogado: { select: { nombre: true, email: true, activo: true } },
+            abogadoResponsable: { select: { nombre: true, email: true, activo: true } },
           },
         },
       },
@@ -62,7 +62,7 @@ export async function procesarAlertasDeAudiencias(): Promise<ResultadoAlertas> {
 
   for (const a of candidatas) {
     const { expediente: e } = a;
-    const para = e.abogado.email;
+    const para = e.abogadoResponsable.email;
     const cc = administradores.map((x) => x.email).filter((x) => x !== para);
     const cuando = fechaHora(a.fechaHora);
     const fila = { audiencia: a.tipo, expediente: e.codigo, para, fecha: cuando };
@@ -75,7 +75,7 @@ export async function procesarAlertasDeAudiencias(): Promise<ResultadoAlertas> {
 
     const asunto = `Recordatorio: ${a.tipo} · ${cuando} · Exp. ${e.codigo}`;
     const lineas = [
-      `Hola, ${e.abogado.nombre}:`,
+      `Hola, ${e.abogadoResponsable.nombre}:`,
       "",
       `Tienes una audiencia programada:`,
       `• ${a.tipo}`,

@@ -241,8 +241,8 @@ export function FormularioExpediente({ modo, accion, opciones: catalogo, valores
           <CardTitle>Responsable y honorarios</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
-          <Campo id="abogadoId" etiqueta="Abogado responsable" error={error("abogadoId")}>
-            {select("abogadoId", catalogo.abogados.map((a) => ({ valor: a.id, etiqueta: a.nombre })))}
+          <Campo id="abogadoResponsableId" etiqueta="Abogado responsable" error={error("abogadoResponsableId")}>
+            {select("abogadoResponsableId", catalogo.abogados.map((a) => ({ valor: a.id, etiqueta: a.nombre })))}
           </Campo>
           {permisos.honorarios ? (
             <Campo id="honorariosPactados" etiqueta="Honorarios pactados (S/)" error={error("honorariosPactados")}>

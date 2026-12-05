@@ -109,7 +109,7 @@ export default async function PaginaCliente({ params }: PageProps<"/clientes/[id
                           </Link>
                         </TableCell>
                         <TableCell>{e.materia}</TableCell>
-                        <TableCell className="hidden md:table-cell">{e.abogado.nombre}</TableCell>
+                        <TableCell className="hidden md:table-cell">{e.abogadoResponsable.nombre}</TableCell>
                         <TableCell>
                           <InsigniaEstadoExpediente estado={e.estado} />
                         </TableCell>

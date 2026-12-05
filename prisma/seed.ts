@@ -93,6 +93,7 @@ async function limpiarBaseDeDatos() {
   await prisma.pago.deleteMany();
   await prisma.audiencia.deleteMany();
   await prisma.parte.deleteMany();
+  await prisma.accesoExpediente.deleteMany();
   await prisma.expediente.deleteMany();
   await prisma.cliente.deleteMany();
   await prisma.etapaProcesal.deleteMany();
@@ -236,6 +237,8 @@ async function main() {
     { clave: "lurin", tipoDocumento: RUC, numeroDocumento: "20554871236", nombre: "Transportes Lurín Express S.A.C.", telefono: "014301122", email: "legal@lurinexpress.test", direccion: "Antigua Panamericana Sur km 32, Lurín" },
     { clave: "ccahuana", tipoDocumento: DNI, numeroDocumento: "70984512", nombre: "Jorge Luis Ccahuana Ramos", telefono: "998112233", email: "jccahuana@correo.test", direccion: "Av. Huaylas 980, Chorrillos" },
     { clave: "gutierrez", tipoDocumento: RUC, numeroDocumento: "10412569874", nombre: "Elena Gutiérrez Salas", telefono: "987001245", email: "egutierrez@correo.test", direccion: "Calle Monte Rosa 310, Santiago de Surco" },
+    // Sin expedientes: lo ven el Admin y todos los abogados (para abrirle un caso).
+    { clave: "pachacamac", tipoDocumento: RUC, numeroDocumento: "20609876541", nombre: "Inversiones Pachacámac S.A.C.", telefono: "014305566", email: "gerencia@pachacamac.test", direccion: "Av. Paul Poblet 450, Lurín", notas: "Consulta inicial por un contrato de arrendamiento; aún sin caso abierto." },
     { clave: "morales", tipoDocumento: CE, numeroDocumento: "001234567", nombre: "Andrés Felipe Morales Rincón", telefono: "951223004", email: "amorales@correo.test", direccion: "Jr. Junín 215, Barranco", notas: "Ciudadano colombiano. Prefiere comunicación por WhatsApp." },
   ];
   const c: Record<string, string> = {};
@@ -286,7 +289,7 @@ async function main() {
         fechaConclusion: d.conclusion === undefined ? null : dia(d.conclusion),
         clienteId: c[d.cliente]!,
         juzgadoId: j[d.juzgado]!,
-        abogadoId: u[d.abogado as keyof typeof u],
+        abogadoResponsableId: u[d.abogado as keyof typeof u],
         etapaId: etapa[d.etapa]!,
         partes: {
           create: [
@@ -297,6 +300,32 @@ async function main() {
       },
     });
     e[d.clave] = { id: exp.id, clienteId: exp.clienteId };
+  }
+
+  // ── Accesos compartidos (un caso de cada fila de la matriz de permisos) ──────
+  // Responsables: admin → e1 e2 e5 e7 · abogada → e3 e4 e6 e11 · abogado2 → e8 e9 e10 e12
+  console.log("Compartiendo expedientes…");
+  const datosAccesos: { exp: string; usuario: keyof typeof u; nivel: "LECTURA" | "COLABORADOR"; verPagos?: boolean; vence?: number; por: keyof typeof u }[] = [
+    { exp: "e3", usuario: "abogado2", nivel: "COLABORADOR", verPagos: true, por: "abogada" }, // abogado colaborador con pagos
+    { exp: "e3", usuario: "asistente", nivel: "COLABORADOR", por: "abogada" }, // asistente colaboradora
+    { exp: "e8", usuario: "abogada", nivel: "COLABORADOR", vence: 30, por: "abogado2" }, // con vencimiento futuro
+    { exp: "e9", usuario: "abogada", nivel: "LECTURA", por: "abogado2" }, // solo lectura
+    { exp: "e12", usuario: "asistente", nivel: "COLABORADOR", por: "abogado2" }, // la asistente trabaja con dos abogados…
+    { exp: "e5", usuario: "asistente", nivel: "COLABORADOR", por: "admin" }, // …y con el Admin
+    { exp: "e1", usuario: "asistente", nivel: "LECTURA", verPagos: true, por: "admin" }, // lectura con "Ver pagos"
+    { exp: "e4", usuario: "asistente", nivel: "COLABORADOR", vence: -1, por: "abogada" }, // VENCIDO: ya no funciona
+  ];
+  for (const a of datosAccesos) {
+    await prisma.accesoExpediente.create({
+      data: {
+        expedienteId: e[a.exp]!.id,
+        usuarioId: u[a.usuario],
+        nivel: a.nivel,
+        verPagos: a.verPagos ?? false,
+        venceEl: a.vence === undefined ? null : dia(a.vence),
+        otorgadoPorId: u[a.por],
+      },
+    });
   }
 
   // ── Audiencias ─────────────────────────────────────────────────────────────

@@ -15,7 +15,7 @@ export type FilaExpediente = {
   estado: EstadoExpediente;
   cliente: { nombre: string };
   juzgado: { nombre: string };
-  abogado: { nombre: string };
+  abogadoResponsable: { nombre: string };
   etapa: { nombre: string };
 };
 
@@ -62,7 +62,7 @@ export function TablaExpedientes({ filas, hayFiltros }: { filas: FilaExpediente[
                 </div>
               </TableCell>
               <TableCell className="hidden max-w-64 truncate lg:table-cell">{e.juzgado.nombre}</TableCell>
-              <TableCell className="hidden whitespace-nowrap md:table-cell">{e.abogado.nombre}</TableCell>
+              <TableCell className="hidden whitespace-nowrap md:table-cell">{e.abogadoResponsable.nombre}</TableCell>
               <TableCell>
                 <InsigniaEstadoExpediente estado={e.estado} />
               </TableCell>

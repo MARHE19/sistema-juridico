@@ -128,7 +128,7 @@ export default async function PaginaDashboard() {
                           · {a.expediente.cliente.nombre}
                         </div>
                         <div className="truncate text-xs text-muted-foreground">
-                          {horaLima(a.fechaHora)} · {MODALIDADES_AUDIENCIA[a.modalidad]} · {a.expediente.abogado.nombre}
+                          {horaLima(a.fechaHora)} · {MODALIDADES_AUDIENCIA[a.modalidad]} · {a.expediente.abogadoResponsable.nombre}
                         </div>
                       </div>
                     </li>

@@ -40,7 +40,7 @@ export default async function PaginaNuevoExpediente() {
           sumilla: "",
           clienteId: "",
           juzgadoId: "",
-          abogadoId: esAbogado ? usuario.id : "",
+          abogadoResponsableId: esAbogado ? usuario.id : "",
           etapaId: "",
           estado: "EN_TRAMITE",
           honorariosPactados: "0",

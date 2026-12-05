@@ -99,7 +99,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
                 {e.juzgado.nombre}
                 <span className="block text-xs font-normal text-muted-foreground">Distrito judicial de {e.juzgado.distritoJudicial}</span>
               </Dato>
-              <Dato etiqueta="Abogado responsable">{e.abogado.nombre}</Dato>
+              <Dato etiqueta="Abogado responsable">{e.abogadoResponsable.nombre}</Dato>
               <Dato etiqueta="Fecha de inicio">{fechaDia(e.fechaInicio)}</Dato>
               {e.fechaConclusion && <Dato etiqueta="Fecha de conclusión">{fechaDia(e.fechaConclusion)}</Dato>}
               {e.sumilla && <Dato etiqueta="Sumilla" ancho>{e.sumilla}</Dato>}

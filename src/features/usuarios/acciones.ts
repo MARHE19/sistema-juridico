@@ -36,7 +36,7 @@ async function quedaOtroAdministrador(tx: Tx, excepto: string) {
 }
 
 async function expedientesACargo(tx: Tx, usuarioId: string) {
-  return tx.expediente.count({ where: { abogadoId: usuarioId, deletedAt: null } });
+  return tx.expediente.count({ where: { abogadoResponsableId: usuarioId, deletedAt: null } });
 }
 
 const refrescar = () => revalidatePath("/usuarios");

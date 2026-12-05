@@ -45,7 +45,7 @@ const camposExpediente = {
   sumilla: textoOpcional(500),
   clienteId: idRegistro("Selecciona el cliente."),
   juzgadoId: idRegistro("Selecciona el juzgado."),
-  abogadoId: idRegistro("Selecciona el abogado responsable."),
+  abogadoResponsableId: idRegistro("Selecciona el abogado responsable."),
   etapaId: idRegistro("Selecciona la etapa procesal."),
   estado: z.enum(EstadoExpediente, { error: "Selecciona el estado." }),
   honorariosPactados: montoSoles(),

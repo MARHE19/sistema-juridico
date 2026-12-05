@@ -23,13 +23,13 @@ type Tx = Prisma.TransactionClient;
 /** Verifica que cliente, juzgado, abogado y etapa existan y sean utilizables. */
 async function validarReferencias(
   tx: Tx,
-  d: { clienteId: string; juzgadoId: string; abogadoId: string; etapaId: string; especialidad: Especialidad },
-  actual?: { juzgadoId: string; abogadoId: string; etapaId: string },
+  d: { clienteId: string; juzgadoId: string; abogadoResponsableId: string; etapaId: string; especialidad: Especialidad },
+  actual?: { juzgadoId: string; abogadoResponsableId: string; etapaId: string },
 ) {
   const [cliente, juzgado, abogado, etapa] = await Promise.all([
     tx.cliente.findFirst({ where: { id: d.clienteId, deletedAt: null } }),
     tx.juzgado.findUnique({ where: { id: d.juzgadoId } }),
-    tx.usuario.findUnique({ where: { id: d.abogadoId }, select: { rol: true, activo: true } }),
+    tx.usuario.findUnique({ where: { id: d.abogadoResponsableId }, select: { rol: true, activo: true } }),
     tx.etapaProcesal.findUnique({ where: { id: d.etapaId } }),
   ]);
   if (!cliente) throw new ErrorDeNegocio("El cliente no existe o fue eliminado.", "clienteId");
@@ -37,8 +37,8 @@ async function validarReferencias(
     throw new ErrorDeNegocio("Selecciona un juzgado activo.", "juzgadoId");
   }
   const abogadoValido = abogado && (abogado.rol === Rol.ADMIN || abogado.rol === Rol.ABOGADO);
-  if (!abogadoValido || (!abogado.activo && d.abogadoId !== actual?.abogadoId)) {
-    throw new ErrorDeNegocio("El responsable debe ser un abogado activo del estudio.", "abogadoId");
+  if (!abogadoValido || (!abogado.activo && d.abogadoResponsableId !== actual?.abogadoResponsableId)) {
+    throw new ErrorDeNegocio("El responsable debe ser un abogado activo del estudio.", "abogadoResponsableId");
   }
   if (!etapa || (!etapa.activo && etapa.id !== actual?.etapaId)) {
     throw new ErrorDeNegocio("Selecciona una etapa procesal activa.", "etapaId");
@@ -107,7 +107,7 @@ export async function crearExpediente(_previo: EstadoFormulario, formData: FormD
           observaciones: d.observaciones ?? null,
           clienteId: cliente.id,
           juzgadoId: d.juzgadoId,
-          abogadoId: d.abogadoId,
+          abogadoResponsableId: d.abogadoResponsableId,
           etapaId,
           partes: {
             create: [
@@ -203,7 +203,7 @@ export async function editarExpediente(
           observaciones: d.observaciones ?? null,
           clienteId: cliente.id,
           juzgadoId: d.juzgadoId,
-          abogadoId: d.abogadoId,
+          abogadoResponsableId: d.abogadoResponsableId,
           etapaId: d.etapaId,
         },
       });

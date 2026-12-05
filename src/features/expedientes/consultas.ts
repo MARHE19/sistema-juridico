@@ -48,7 +48,7 @@ export async function listarExpedientes(filtros: FiltrosExpedientes) {
     especialidad: filtros.especialidad,
     estado: filtros.estado,
     anio: filtros.anio,
-    abogadoId: filtros.abogado,
+    abogadoResponsableId: filtros.abogado,
     ...(q && {
       OR: [
         { codigo: contiene(q) },
@@ -74,7 +74,7 @@ export async function listarExpedientes(filtros: FiltrosExpedientes) {
         estado: true,
         cliente: { select: { nombre: true } },
         juzgado: { select: { nombre: true } },
-        abogado: { select: { nombre: true } },
+        abogadoResponsable: { select: { nombre: true } },
         etapa: { select: { nombre: true } },
       },
     }),
@@ -100,7 +100,7 @@ export async function opcionesFiltroExpedientes() {
 // ── Formulario ───────────────────────────────────────────────────────────────
 
 /** Catálogos para crear/editar. Incluye el valor actual aunque ya esté inactivo. */
-export async function opcionesFormularioExpediente(actual?: { juzgadoId: string; abogadoId: string; etapaId: string; clienteId: string }) {
+export async function opcionesFormularioExpediente(actual?: { juzgadoId: string; abogadoResponsableId: string; etapaId: string; clienteId: string }) {
   await autorizar("expedientes:ver");
   // Ojo: en Prisma `{ id: undefined }` no filtra nada; solo se agrega si hay valor.
   const tambien = (id?: string) => (id ? [{ id }] : []);
@@ -116,7 +116,7 @@ export async function opcionesFormularioExpediente(actual?: { juzgadoId: string;
       select: { id: true, nombre: true, especialidad: true },
     }),
     prisma.usuario.findMany({
-      where: { OR: [{ activo: true, rol: { in: [Rol.ADMIN, Rol.ABOGADO] } }, ...tambien(actual?.abogadoId)] },
+      where: { OR: [{ activo: true, rol: { in: [Rol.ADMIN, Rol.ABOGADO] } }, ...tambien(actual?.abogadoResponsableId)] },
       orderBy: { nombre: "asc" },
       select: { id: true, nombre: true },
     }),
@@ -148,7 +148,7 @@ export async function obtenerExpedienteParaEditar(id: string) {
       sumilla: e.sumilla ?? "",
       clienteId: e.clienteId,
       juzgadoId: e.juzgadoId,
-      abogadoId: e.abogadoId,
+      abogadoResponsableId: e.abogadoResponsableId,
       etapaId: e.etapaId,
       estado: e.estado,
       honorariosPactados: e.honorariosPactados.toFixed(2),
@@ -170,7 +170,7 @@ export async function obtenerDetalleExpediente(id: string) {
     include: {
       cliente: { select: { id: true, nombre: true, tipoDocumento: true, numeroDocumento: true, telefono: true, email: true } },
       juzgado: { select: { nombre: true, distritoJudicial: true } },
-      abogado: { select: { nombre: true, email: true } },
+      abogadoResponsable: { select: { nombre: true, email: true } },
       etapa: { select: { nombre: true } },
       partes: { where: vivo, orderBy: [{ esCliente: "desc" }, { tipo: "asc" }, { createdAt: "asc" }] },
       audiencias: { where: vivo, orderBy: { fechaHora: "desc" } },
@@ -207,7 +207,7 @@ export async function obtenerDetalleExpediente(id: string) {
     observaciones: e.observaciones,
     cliente: e.cliente,
     juzgado: e.juzgado,
-    abogado: e.abogado,
+    abogadoResponsable: e.abogadoResponsable,
     etapa: e.etapa,
     partes: e.partes.map(({ id, tipo, nombre, tipoDocumento, numeroDocumento, esCliente, abogado }) => ({
       id, tipo, nombre, tipoDocumento, numeroDocumento, esCliente, abogado,

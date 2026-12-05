@@ -41,7 +41,7 @@ export const REPORTES = {
       const filas = await prisma.expediente.findMany({
         where: { ...vigente, estado: f.estado, especialidad: f.especialidad },
         orderBy: [{ anio: "desc" }, { numero: "desc" }],
-        include: { cliente: true, juzgado: true, abogado: true, etapa: true },
+        include: { cliente: true, juzgado: true, abogadoResponsable: true, etapa: true },
       });
       return {
         titulo: "Reporte de expedientes",
@@ -53,7 +53,7 @@ export const REPORTES = {
           { titulo: "Inicio", tipo: "fecha" }, { titulo: "Honorarios", tipo: "moneda" },
         ],
         filas: filas.map((e) => [
-          e.codigo, e.cliente.nombre, NOMBRES_ESPECIALIDAD[e.especialidad], e.materia, e.juzgado.nombre, e.abogado.nombre,
+          e.codigo, e.cliente.nombre, NOMBRES_ESPECIALIDAD[e.especialidad], e.materia, e.juzgado.nombre, e.abogadoResponsable.nombre,
           e.etapa.nombre, ESTADOS_EXPEDIENTE[e.estado].etiqueta, e.fechaInicio, Number(e.honorariosPactados),
         ]),
         totales: [`${filas.length} expedientes`, null, null, null, null, null, null, null, null, filas.reduce((s, e) => s + Number(e.honorariosPactados), 0)],
@@ -75,7 +75,7 @@ export const REPORTES = {
           },
         },
         orderBy: { fechaHora: "asc" },
-        include: { expediente: { include: { cliente: true, juzgado: true, abogado: true } } },
+        include: { expediente: { include: { cliente: true, juzgado: true, abogadoResponsable: true } } },
       });
       return {
         titulo: "Reporte de audiencias",
@@ -87,7 +87,7 @@ export const REPORTES = {
         ],
         filas: filas.map((a) => [
           a.fechaHora, a.tipo, a.expediente.codigo, a.expediente.cliente.nombre, a.expediente.juzgado.nombre,
-          `${MODALIDADES_AUDIENCIA[a.modalidad]} · ${a.lugar}`, a.expediente.abogado.nombre, ESTADOS_AUDIENCIA[a.estado].etiqueta,
+          `${MODALIDADES_AUDIENCIA[a.modalidad]} · ${a.lugar}`, a.expediente.abogadoResponsable.nombre, ESTADOS_AUDIENCIA[a.estado].etiqueta,
         ]),
       };
     },
@@ -127,7 +127,7 @@ export const REPORTES = {
     filtros: z.object({}),
     async generar(): Promise<Reporte> {
       const [expedientes, pagos] = await Promise.all([
-        prisma.expediente.findMany({ where: vigente, include: { cliente: true, abogado: true }, orderBy: [{ anio: "desc" }, { numero: "desc" }] }),
+        prisma.expediente.findMany({ where: vigente, include: { cliente: true, abogadoResponsable: true }, orderBy: [{ anio: "desc" }, { numero: "desc" }] }),
         prisma.pago.groupBy({ by: ["expedienteId"], where: { ...vigente, concepto: "HONORARIOS" }, _sum: { monto: true } }),
       ]);
       const pagado = new Map(pagos.map((p) => [p.expedienteId, Number(p._sum.monto ?? 0)]));
@@ -142,7 +142,7 @@ export const REPORTES = {
           { titulo: "Expediente" }, { titulo: "Cliente" }, { titulo: "Abogado" },
           { titulo: "Pactado", tipo: "moneda" }, { titulo: "Pagado", tipo: "moneda" }, { titulo: "Saldo", tipo: "moneda" },
         ],
-        filas: filas.map(({ e, pactado, abonado }) => [e.codigo, e.cliente.nombre, e.abogado.nombre, pactado, abonado, pactado - abonado]),
+        filas: filas.map(({ e, pactado, abonado }) => [e.codigo, e.cliente.nombre, e.abogadoResponsable.nombre, pactado, abonado, pactado - abonado]),
         totales: ["Total", null, null, suma("pactado"), suma("abonado"), suma("pactado") - suma("abonado")],
       };
     },
@@ -213,7 +213,7 @@ export const REPORTES = {
       const e = await prisma.expediente.findFirst({
         where: { id: f.expediente, ...vigente },
         include: {
-          cliente: true, juzgado: true, abogado: true, etapa: true,
+          cliente: true, juzgado: true, abogadoResponsable: true, etapa: true,
           partes: { where: vigente, orderBy: { esCliente: "desc" } },
           audiencias: { where: vigente, orderBy: { fechaHora: "asc" } },
           resoluciones: { where: vigente, orderBy: { fechaEmision: "asc" } },
@@ -229,7 +229,7 @@ export const REPORTES = {
             pares: [
               ["Código", e.codigo], ["Especialidad", NOMBRES_ESPECIALIDAD[e.especialidad]], ["Materia", e.materia],
               ["Sumilla", e.sumilla ?? "—"], ["Estado", ESTADOS_EXPEDIENTE[e.estado].etiqueta], ["Etapa procesal", e.etapa.nombre],
-              ["Juzgado", `${e.juzgado.nombre} (${e.juzgado.distritoJudicial})`], ["Abogado responsable", e.abogado.nombre],
+              ["Juzgado", `${e.juzgado.nombre} (${e.juzgado.distritoJudicial})`], ["Abogado responsable", e.abogadoResponsable.nombre],
               ["Fecha de inicio", fechaDia(e.fechaInicio)], ["Honorarios pactados", soles(Number(e.honorariosPactados))],
             ],
           },

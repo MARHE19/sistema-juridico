@@ -105,6 +105,12 @@ enum PrioridadTarea {
   ALTA
 }
 
+/// Nivel de un acceso compartido a un expediente (ver AccesoExpediente).
+enum NivelAcceso {
+  LECTURA // solo ver
+  COLABORADOR // ver y trabajar, sin eliminar, compartir ni gestionar pagos
+}
+
 enum AccionAuditoria {
   CREAR
   ACTUALIZAR
@@ -125,6 +131,7 @@ enum EntidadAuditada {
   JUZGADO
   ETAPA_PROCESAL
   CONFIGURACION
+  ACCESO_EXPEDIENTE
 }
 
 // ═════════════════════ AUTENTICACIÓN (Better Auth) ═══════════════════════════
@@ -146,9 +153,11 @@ model Usuario {
 
   sesiones          Sesion[]
   cuentas           Cuenta[]
-  expedientesACargo Expediente[] @relation("AbogadoResponsable")
-  tareasAsignadas   Tarea[]      @relation("TareaAsignada")
-  tareasCreadas     Tarea[]      @relation("TareaCreada")
+  expedientesACargo Expediente[]       @relation("AbogadoResponsable")
+  accesos           AccesoExpediente[] @relation("AccesoUsuario")
+  accesosOtorgados  AccesoExpediente[] @relation("AccesoOtorgadoPor")
+  tareasAsignadas   Tarea[]            @relation("TareaAsignada")
+  tareasCreadas     Tarea[]            @relation("TareaCreada")
   documentosSubidos Documento[]
   pagosRegistrados  Pago[]
   auditorias        Auditoria[]
@@ -291,10 +300,14 @@ model Expediente {
   cliente   Cliente       @relation(fields: [clienteId], references: [id], onDelete: Restrict)
   juzgadoId String
   juzgado   Juzgado       @relation(fields: [juzgadoId], references: [id], onDelete: Restrict)
-  abogadoId String
-  abogado   Usuario       @relation("AbogadoResponsable", fields: [abogadoId], references: [id], onDelete: Restrict)
   etapaId   String
   etapa     EtapaProcesal @relation(fields: [etapaId], references: [id], onDelete: Restrict)
+
+  /// Único abogado responsable (rol ADMIN o ABOGADO). Solo el Admin lo reasigna.
+  abogadoResponsableId String
+  abogadoResponsable   Usuario            @relation("AbogadoResponsable", fields: [abogadoResponsableId], references: [id], onDelete: Restrict)
+  /// Personas con quienes se compartió el expediente.
+  accesos              AccesoExpediente[]
 
   partes       Parte[]
   audiencias   Audiencia[]
@@ -312,7 +325,7 @@ model Expediente {
   @@index([anio])
   @@index([clienteId])
   @@index([juzgadoId])
-  @@index([abogadoId])
+  @@index([abogadoResponsableId])
   @@index([etapaId])
   @@map("expedientes")
 }
@@ -444,6 +457,29 @@ model Tarea {
   @@index([fechaLimite])
   @@index([expedienteId])
   @@map("tareas")
+}
+
+/// Acceso compartido a un expediente para un abogado o asistente que no es
+/// su responsable. Audiencias, documentos, pagos, partes, resoluciones y
+/// tareas heredan este acceso. Sin fila (o vencida) = el expediente no existe
+/// para ese usuario.
+model AccesoExpediente {
+  id            String      @id @default(cuid())
+  expedienteId  String
+  expediente    Expediente  @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  usuarioId     String
+  usuario       Usuario     @relation("AccesoUsuario", fields: [usuarioId], references: [id], onDelete: Cascade)
+  nivel         NivelAcceso
+  verPagos      Boolean     @default(false) // ver pagos y honorarios (nunca editarlos)
+  venceEl       DateTime?   @db.Date // último día con acceso (hora de Lima); null = sin vencimiento
+  otorgadoPorId String
+  otorgadoPor   Usuario     @relation("AccesoOtorgadoPor", fields: [otorgadoPorId], references: [id], onDelete: Restrict)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([expedienteId, usuarioId])
+  @@index([usuarioId])
+  @@map("accesos_expediente")
 }
 
 // ═══════════════════════ AUDITORÍA Y CONFIGURACIÓN ═══════════════════════════

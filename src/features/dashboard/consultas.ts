@@ -42,7 +42,7 @@ export async function obtenerDashboard() {
       take: 5,
       select: {
         id: true, tipo: true, fechaHora: true, lugar: true, modalidad: true,
-        expediente: { select: { id: true, codigo: true, cliente: { select: { nombre: true } }, abogado: { select: { nombre: true } } } },
+        expediente: { select: { id: true, codigo: true, cliente: { select: { nombre: true } }, abogadoResponsable: { select: { nombre: true } } } },
       },
     }),
     prisma.tarea.count({ where: { ...tareaVisible, estado: abiertas } }),

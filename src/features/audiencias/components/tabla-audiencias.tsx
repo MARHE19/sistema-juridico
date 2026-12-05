@@ -20,7 +20,7 @@ const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "o
 
 export type FilaAudienciaUI = AudienciaEditable & {
   alertaEnviadaAt: Date | null;
-  expediente: { id: string; codigo: string; cliente: { nombre: string }; juzgado: { nombre: string }; abogado: { nombre: string } };
+  expediente: { id: string; codigo: string; cliente: { nombre: string }; juzgado: { nombre: string }; abogadoResponsable: { nombre: string } };
 };
 
 /** Lista de audiencias con el bloque de fecha del prototipo y acciones por fila. */
@@ -79,7 +79,7 @@ export function TablaAudiencias({
                   · {a.expediente.cliente.nombre}
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {horaLima(a.fechaHora)} · {MODALIDADES_AUDIENCIA[a.modalidad]} · {a.lugar} · {a.expediente.abogado.nombre}
+                  {horaLima(a.fechaHora)} · {MODALIDADES_AUDIENCIA[a.modalidad]} · {a.lugar} · {a.expediente.abogadoResponsable.nombre}
                 </div>
                 {a.resultado && <div className="text-xs text-muted-foreground italic">{a.resultado}</div>}
               </div>
