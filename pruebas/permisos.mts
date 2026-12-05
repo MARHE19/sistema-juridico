@@ -19,7 +19,9 @@
  */
 import { readFileSync } from "node:fs";
 
+import { esquemaEdicionAccesoCliente, esquemaNuevoAccesoCliente } from "../src/features/equipo/esquemas";
 import { prisma, SCHEMA_BD } from "../src/lib/db";
+import { aFormData } from "../src/lib/validacion";
 
 if (SCHEMA_BD === "public") throw new Error('Estas pruebas modifican datos: no se ejecutan sobre el schema "public".');
 
@@ -288,6 +290,29 @@ comprobar("…y M deja de ver e4", !(await visible(M, e4)));
 const accesoP3 = await prisma.accesoExpediente.findUniqueOrThrow({ where: { expedienteId_usuarioId: { expedienteId: e3.id, usuarioId: uid.P } } });
 r = await accion(D, fichaE3, "quitarAcceso", "equipo/acciones", [accesoP3.id]);
 comprobar("No se quita a quien tiene tareas abiertas en el expediente", r.ok !== true && /tarea/.test(r.mensaje ?? ""), ver(r));
+
+// «Ver pagos» enviado EXACTAMENTE como lo envía el modal: esquema del
+// navegador (zodResolver) → aFormData → server action. (Bitácora §6.6: con
+// valores escritos a mano esta prueba no detectaba el error del booleano.)
+const comoFormulario = (esquema: { parse: (v: unknown) => unknown }, valores: Record<string, unknown>) =>
+  Object.fromEntries([...aFormData(esquema.parse(valores) as Record<string, unknown>).entries()].map(([k, v]) => [k, String(v)]));
+const e11 = await exp("0633"); // responsable D, sin accesos en el seed
+for (const [quien, id] of [["Abogado", uid.M], ["Asistente", uid.P]] as const) {
+  for (const verPagos of [true, false]) {
+    const campos = comoFormulario(esquemaNuevoAccesoCliente, { usuarioId: id, nivel: "COLABORADOR", verPagos, venceEl: "" });
+    r = await accion(D, fichaE3, "agregarAcceso", "equipo/acciones", [e11.id], campos);
+    const fila = await prisma.accesoExpediente.findUnique({ where: { expedienteId_usuarioId: { expedienteId: e11.id, usuarioId: id } } });
+    comprobar(`Modal Compartir: ${quien} con «Ver pagos» = ${verPagos ? "Sí" : "No"} → BD ${String(fila?.verPagos)}`, esOk(r) && fila?.verPagos === verPagos, ver(r));
+    if (fila && !verPagos) {
+      // Editar desde el modal: No → Sí
+      const edicion = comoFormulario(esquemaEdicionAccesoCliente, { nivel: "COLABORADOR", verPagos: true, venceEl: "" });
+      r = await accion(D, fichaE3, "editarAcceso", "equipo/acciones", [fila.id], edicion);
+      const tras = await prisma.accesoExpediente.findUnique({ where: { id: fila.id } });
+      comprobar(`Modal Editar acceso: ${quien} No → Sí → BD ${String(tras?.verPagos)}`, esOk(r) && tras?.verPagos === true, ver(r));
+    }
+    if (fila) await accion(D, fichaE3, "quitarAcceso", "equipo/acciones", [fila.id]);
+  }
+}
 
 // Reasignación (solo Admin)
 r = await editarExp(A, e10, { abogadoResponsableId: uid.D });

@@ -411,7 +411,7 @@ Los datos de cada entorno se quedan en su schema; la asignación de datos que ne
 | `npm run db:seed` | Borra los datos y carga los datos de prueba. Si la base tiene datos, pide confirmación (§3.4) |
 | `npm run documentos:a-blob` | Sube a Vercel Blob los PDF de `storage/documentos/` (una vez, al pasar a Vercel) |
 | `npm run db:respaldo [schema]` | Respaldo lógico de solo lectura del schema (`public` por defecto) en `backups/` (JSON + SQL de restauración) |
-| `npm run test:permisos` | 88 pruebas de la matriz de permisos por HTTP. Requiere `npm run dev`, el schema `desarrollo` y el seed recién cargado |
+| `npm run test:permisos` | 94 pruebas de la matriz de permisos por HTTP. Requiere `npm run dev`, el schema `desarrollo` y el seed recién cargado |
 | `npm run db:studio` | Explorador visual de la base (Prisma Studio) |
 | `npm run db:generate` | Regenera el cliente de Prisma |
 

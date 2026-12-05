@@ -3,11 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Pencil, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
-import { useForm, type Resolver } from "react-hook-form";
+import { Controller, useForm, type Resolver } from "react-hook-form";
 
 import { ConfirmarAccion } from "@/components/confirmar-accion";
 import { EstadoVacio } from "@/components/estado-vacio";
 import { aria, Campo } from "@/components/formulario/campo";
+import { CampoSelect } from "@/components/formulario/campo-select";
 import { DialogoFormulario } from "@/components/formulario/dialogo-formulario";
 import { SelectControlado } from "@/components/formulario/select-controlado";
 import { useAccionFormulario } from "@/components/formulario/use-accion-formulario";
@@ -20,7 +21,7 @@ import { fechaDia, fechaDesdeInput, hoyEnLima } from "@/lib/formato";
 import { NOMBRES_ROL } from "@/lib/permisos";
 
 import { agregarAcceso, editarAcceso, quitarAcceso } from "../acciones";
-import { esquemaEdicionAcceso, esquemaNuevoAcceso } from "../esquemas";
+import { esquemaEdicionAccesoCliente, esquemaNuevoAccesoCliente } from "../esquemas";
 
 export type MiembroEquipo = {
   id: string;
@@ -38,6 +39,7 @@ const NIVELES: { valor: NivelAcceso; etiqueta: string; detalle: string }[] = [
   { valor: "COLABORADOR", etiqueta: "Colaborador", detalle: "Ve y trabaja en el expediente; no elimina, no comparte ni gestiona pagos" },
   { valor: "LECTURA", etiqueta: "Lectura", detalle: "Solo ve el expediente, sus documentos, audiencias y tareas" },
 ];
+/** El Select trabaja con texto ("si"/"no"); el formulario guarda un booleano. */
 const PAGOS = [
   { valor: "no", etiqueta: "No", detalle: "No ve pagos ni honorarios" },
   { valor: "si", etiqueta: "Sí", detalle: "Ve pagos y honorarios (nunca los edita)" },
@@ -148,7 +150,7 @@ export function SeccionEquipo({
   );
 }
 
-type Valores = { usuarioId: string; nivel: string; verPagos: string; venceEl: string };
+type Valores = { usuarioId: string; nivel: string; verPagos: boolean; venceEl: string };
 
 function FormularioAcceso({
   expedienteId,
@@ -165,13 +167,13 @@ function FormularioAcceso({
     miembro ? editarAcceso.bind(null, miembro.id) : agregarAcceso.bind(null, expedienteId),
     alCerrar,
   );
-  const esquema = miembro ? esquemaEdicionAcceso : esquemaNuevoAcceso;
+  const esquema = miembro ? esquemaEdicionAccesoCliente : esquemaNuevoAccesoCliente;
   const { register, control, handleSubmit, formState } = useForm<Valores>({
     resolver: zodResolver(esquema) as unknown as Resolver<Valores>,
     defaultValues: {
       usuarioId: miembro?.usuario.id ?? "",
       nivel: miembro?.nivel ?? "COLABORADOR",
-      verPagos: miembro?.verPagos ? "si" : "no",
+      verPagos: miembro?.verPagos ?? false,
       venceEl: miembro?.venceEl ?? "",
     },
   });
@@ -203,7 +205,20 @@ function FormularioAcceso({
           <SelectControlado control={control} nombre="nivel" opciones={NIVELES} error={error("nivel")} />
         </Campo>
         <Campo id="verPagos" etiqueta="Ver pagos y honorarios" error={error("verPagos")}>
-          <SelectControlado control={control} nombre="verPagos" opciones={PAGOS} error={error("verPagos")} />
+          <Controller
+            control={control}
+            name="verPagos"
+            render={({ field }) => (
+              <CampoSelect
+                id="verPagos"
+                opciones={PAGOS}
+                valor={field.value ? "si" : "no"}
+                alCambiar={(v) => field.onChange(v === "si")}
+                invalido={Boolean(error("verPagos"))}
+                descritoPor={error("verPagos") ? "verPagos-error" : undefined}
+              />
+            )}
+          />
         </Campo>
         <Campo id="venceEl" etiqueta="Vence el" opcional error={error("venceEl")} ayuda="Pasada esa fecha, el acceso deja de funcionar.">
           <Input {...aria("venceEl", error("venceEl"))} type="date" min={hoyEnLima()} className="h-10" {...register("venceEl")} />
