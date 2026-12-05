@@ -17,7 +17,9 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "documentos:a-blob": "tsx scripts/subir-documentos-a-blob.ts"
+    "documentos:a-blob": "tsx scripts/subir-documentos-a-blob.ts",
+    "db:respaldo": "tsx scripts/respaldar-bd.ts",
+    "test:permisos": "tsx --env-file=.env --tsconfig tsconfig.json pruebas/permisos.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

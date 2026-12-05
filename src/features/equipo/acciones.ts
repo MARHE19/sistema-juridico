@@ -52,6 +52,11 @@ export async function agregarAcceso(expedienteId: string, _p: EstadoFormulario, 
       if (d.usuarioId === acceso.expediente.abogadoResponsableId) {
         throw new ErrorDeNegocio("Es el abogado responsable: ya tiene acceso completo.", "usuarioId");
       }
+      const existente = await tx.accesoExpediente.findUnique({
+        where: { expedienteId_usuarioId: { expedienteId, usuarioId: d.usuarioId } },
+        select: { id: true },
+      });
+      if (existente) throw new ErrorDeNegocio("Esa persona ya forma parte del equipo.", "usuarioId");
       const creado = await tx.accesoExpediente.create({
         data: {
           expedienteId,
