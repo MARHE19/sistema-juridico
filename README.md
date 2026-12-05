@@ -70,14 +70,14 @@ cp .env.example .env
 
 | Variable | Qué poner |
 |---|---|
-| `DATABASE_URL` | Cadena del *Transaction pooler* (6543), con tu contraseña en lugar de `[YOUR-PASSWORD]` |
-| `DIRECT_URL` | Cadena del *Session pooler* o directa (5432) |
+| `DATABASE_URL` | Cadena del *Transaction pooler* (6543), con tu contraseña en lugar de `[YOUR-PASSWORD]`. **En tu computadora, agrega `&schema=desarrollo`** (ver §10.3) |
+| `DIRECT_URL` | Cadena del *Session pooler* o directa (5432). **En tu computadora, agrega `?schema=desarrollo`** |
 | `BETTER_AUTH_SECRET` | Secreto aleatorio de 32 caracteres o más (ver el comando debajo de la tabla) |
 | `BETTER_AUTH_URL` | `http://localhost:3000` en desarrollo; la URL pública en producción |
 | `CRON_SECRET` | Otro secreto aleatorio, generado con el mismo comando (protege el endpoint de alertas) |
 | `SEED_PASSWORD` | Contraseña de los usuarios de prueba, por ejemplo `Estudio2026!` |
 | `SMTP_*` | Opcional. Si se dejan vacíos, los correos funcionan en **modo simulación** (ver §9) |
-| `BLOB_READ_WRITE_TOKEN` | Opcional. Vacío = los documentos se guardan en `storage/documentos/`. Con el token de Vercel Blob, se guardan en la nube (ver §10.1) |
+| `BLOB_READ_WRITE_TOKEN` | **En desarrollo, déjala vacía o comentada**: los documentos se guardan en `storage/documentos/`. Solo producción (Vercel) usa Vercel Blob (ver §10.1) |
 
 Para generar cada secreto (funciona en PowerShell, CMD y Bash; produce 44 caracteres):
 
@@ -99,13 +99,13 @@ npm run db:seed      # BORRA los datos existentes y carga los datos de prueba
 El seed crea:
 - 5 usuarios;
 - 10 juzgados y 10 etapas procesales;
-- 10 clientes;
-- 12 expedientes con 24 partes;
+- 11 clientes (uno sin expedientes);
+- 12 expedientes con 24 partes, y 8 accesos compartidos (uno por cada caso de la matriz de §5, incluido uno vencido);
 - 13 audiencias y 10 resoluciones;
 - 10 documentos PDF (en `storage/documentos/`, o en Vercel Blob si hay token);
 - 23 pagos y 9 tareas.
 
-**Candado de seguridad.** El seed se niega a ejecutarse si `NODE_ENV=production`. Además, si la base **ya tiene datos**, muestra cuántos registros borraría y se detiene. Para confirmar hay que volver a ejecutarlo con `SEED_CONFIRMAR`, cuyo valor incluye la fecha de hoy (por ejemplo `BORRAR-2026-11-15`). El propio mensaje muestra el comando exacto para PowerShell y Bash. Así, una confirmación guardada por error en el `.env` deja de servir al día siguiente. Con una base vacía, el seed corre sin preguntar.
+**Candado de seguridad.** El seed se niega a ejecutarse si `NODE_ENV=production` **o sobre el schema `public`**, que es el de producción (§10.3). Además, si la base **ya tiene datos**, muestra cuántos registros borraría y se detiene. Para confirmar hay que volver a ejecutarlo con `SEED_CONFIRMAR`, cuyo valor incluye la fecha de hoy (por ejemplo `BORRAR-2026-11-15`). El propio mensaje muestra el comando exacto para PowerShell y Bash. Así, una confirmación guardada por error en el `.env` deja de servir al día siguiente. Con una base vacía, el seed corre sin preguntar.
 
 ### 3.5. Iniciar
 
@@ -119,10 +119,10 @@ Abre <http://localhost:3000> e inicia sesión con alguna de las credenciales de 
 
 Supabase publica por defecto las tablas del esquema `public` mediante una API HTTP (PostgREST), accesible con la clave pública `anon`. Esta aplicación **no usa esa API**: accede a la base solo con Prisma, desde el servidor. Por eso:
 
-- La migración `20261115010307_proteger_data_api_supabase` **activa RLS en todas las tablas** sin políticas (se niega todo) y **retira los permisos** de los roles `anon` y `authenticated`, incluidos los permisos por defecto de las tablas futuras.
+- Las migraciones `20261115010307_proteger_data_api_supabase` (schema `public`) y `20261205120000_proteger_data_api_schema_actual` (el schema donde se aplican, p. ej. `desarrollo`) **activan RLS en todas las tablas** sin políticas (se niega todo) y **retiran los permisos** de los roles `anon` y `authenticated`, incluidos los permisos por defecto de las tablas futuras. La tabla `accesos_expediente` se protege en su propia migración.
 - Además, se recomienda **desactivar la Data API** en la sección **Data API** del panel de Supabase (en la configuración del proyecto, opción *Enable Data API*). Si se mantiene activa, revisa en *Table Editor* o en *Database → Tables* que todas las tablas muestren **RLS enabled**.
 
-Verificado en la base de este proyecto: las 18 tablas tienen RLS activo y `anon` y `authenticated` tienen 0 permisos.
+Verificado en la base de este proyecto: en `public` las 18 tablas y en `desarrollo` las 19 (con `accesos_expediente`) tienen RLS activo, y `anon` y `authenticated` tienen 0 permisos.
 
 ## 4. Credenciales de prueba
 
@@ -130,10 +130,10 @@ La contraseña de todos los usuarios es el valor de `SEED_PASSWORD` (en este pro
 
 | Rol | Nombre | Correo | Para probar |
 |---|---|---|---|
-| Administrador | José Antonio García Medina | `admin@garciaruiz.test` | Todo, incluidos Usuarios, Configuración, Papelera y Auditoría |
-| Abogado | Daniela Ruiz Paredes | `abogado@garciaruiz.test` | Expedientes, audiencias, pagos (registra y edita), alertas |
-| Abogado | Miguel Ángel Castillo Torres | `mcastillo@garciaruiz.test` | Segundo abogado (reasignaciones, filtros por responsable) |
-| Asistente | Pamela Rojas Chávez | `asistente@garciaruiz.test` | Ve los pagos sin poder editarlos; no entra a Usuarios |
+| Administrador | José Antonio García Medina | `admin@garciaruiz.test` | Todo el estudio, incluidos Usuarios, Configuración, Papelera y Auditoría. Responsable de 4 expedientes |
+| Abogado | Daniela Ruiz Paredes | `abogado@garciaruiz.test` | Responsable de 4 expedientes; colaboradora en uno de Miguel (con vencimiento) y lectura en otro |
+| Abogado | Miguel Ángel Castillo Torres | `mcastillo@garciaruiz.test` | Responsable de 4 expedientes; colaborador con «Ver pagos» en uno de Daniela |
+| Asistente | Pamela Rojas Chávez | `asistente@garciaruiz.test` | Solo ve lo que le compartieron: colaboradora con tres responsables distintos, lectura con «Ver pagos» en uno y un acceso vencido |
 | Abogado (**inactivo**) | Luis Fernando Vargas Soto | `lvargas@garciaruiz.test` | El inicio de sesión se rechaza: cuenta desactivada |
 
 Los correos usan el dominio reservado `.test`, que nunca recibe correo real.
@@ -142,24 +142,55 @@ Los correos usan el dominio reservado `.test`, que nunca recibe correo real.
 
 ## 5. Roles y permisos
 
-La matriz completa está en [`src/lib/permisos.ts`](src/lib/permisos.ts), la única fuente de verdad. El **servidor** la usa para autorizar en el proxy, las páginas, las server actions y los route handlers. La interfaz solo la usa para ocultar los botones que el usuario no puede usar.
+El permiso final de una persona es **su ROL + su RELACIÓN con cada expediente**:
 
-| Acción | Administrador | Abogado | Asistente |
-|---|:-:|:-:|:-:|
-| Ver todos los expedientes, clientes, audiencias, documentos y tareas | ✅ | ✅ | ✅ |
-| Crear y editar expedientes, clientes, audiencias y documentos | ✅ | ✅ | ✅ |
-| Cambiar el estado y la etapa de un expediente | ✅ | ✅ | — |
-| Eliminar partes, resoluciones, audiencias y documentos | ✅ | ✅ | — |
-| Eliminar expedientes y clientes | ✅ | — | — |
-| **Ver pagos** | ✅ | ✅ | ✅ |
-| **Registrar y editar pagos** (de todos los expedientes) | ✅ | ✅ | — |
-| Eliminar pagos | ✅ | — | — |
-| Crear tareas | ✅ | ✅ | ✅ |
-| Editar y eliminar tareas | ✅ | ✅ | — (solo cambia el estado de las suyas) |
-| Enviar las alertas de audiencias manualmente | ✅ | ✅ | — |
-| Dashboard, calendario y reportes | ✅ | ✅ | ✅ |
-| Cambiar la propia contraseña | ✅ | ✅ | ✅ |
-| **Usuarios**, datos del estudio, catálogos, papelera y auditoría | ✅ | — | — |
+- **Rol** (lo que es en el estudio): Administrador, Abogado o Asistente.
+- **Relación con el expediente** (lo que es en cada caso): **Responsable**, **Colaborador**, **Lectura** o **Sin acceso**.
+- Cada expediente tiene **un abogado responsable** (`abogadoResponsableId`). Quien crea un expediente queda como responsable; solo el Administrador lo reasigna.
+- El responsable (o el Administrador) lo **comparte** desde la pestaña **Equipo** con otros abogados o asistentes, con nivel *Lectura* o *Colaborador*, la opción **«Ver pagos»** (ver, nunca editar) y un **vencimiento** opcional (pasada la fecha, el acceso deja de funcionar). Se guarda en la tabla `accesos_expediente`.
+- **Sin acceso, el expediente no existe para el usuario**: no aparece en listados, búsquedas, KPI, calendario ni reportes, y abrirlo responde **404** (no 403).
+- Audiencias, documentos, pagos, partes, resoluciones y tareas **heredan** el permiso de su expediente.
+
+Las reglas están en [`src/lib/permisos.ts`](src/lib/permisos.ts) (matriz) y [`src/lib/acceso.ts`](src/lib/acceso.ts) (filtros y verificación por expediente). **Todo se valida en el servidor**: server actions, páginas, route handlers y descarga de documentos. La interfaz solo oculta los botones que el usuario no puede usar.
+
+**Dentro de un expediente**
+
+| Acción                                   | Admin | Responsable | Abogado colab. | Asistente colab. | Lectura   |
+|------------------------------------------|:-----:|:-----------:|:--------------:|:----------------:|:---------:|
+| Ver expediente, documentos, audiencias   | ✅    | ✅          | ✅             | ✅               | ✅        |
+| Editar datos del expediente              | ✅    | ✅          | ✅             | ✅               | —         |
+| Cambiar estado y etapa procesal          | ✅    | ✅          | ✅             | —                | —         |
+| Crear/editar partes y resoluciones       | ✅    | ✅          | ✅             | ✅               | —         |
+| Subir/editar documentos                  | ✅    | ✅          | ✅             | ✅               | —         |
+| Crear/editar audiencias                  | ✅    | ✅          | ✅             | ✅               | —         |
+| Crear tareas                             | ✅    | ✅          | ✅             | ✅               | —         |
+| Editar/eliminar tareas                   | ✅    | ✅          | —              | —                | —         |
+| Eliminar partes, resoluciones, documentos y audiencias | ✅    | ✅          | —              | —                | —         |
+| Enviar alertas por correo                | ✅    | ✅          | —              | —                | —         |
+| Ver pagos y honorarios                   | ✅    | ✅          | con Ver pagos  | con Ver pagos    | con Ver pagos |
+| Registrar/editar pagos y honorarios      | ✅    | ✅          | —              | —                | —         |
+| Eliminar pagos                           | ✅    | —           | —              | —                | —         |
+| Compartir (gestionar equipo)             | ✅    | ✅          | —              | —                | —         |
+| Reasignar responsable                    | ✅    | —           | —              | —                | —         |
+| Eliminar expediente                      | ✅    | —           | —              | —                | —         |
+
+**Fuera de un expediente**
+
+| Acción                                   | Admin | Abogado     | Asistente      |
+|------------------------------------------|:-----:|:-----------:|:--------------:|
+| Crear expedientes                        | ✅    | ✅          | —              |
+| Crear clientes                           | ✅    | ✅          | —              |
+| Eliminar clientes                        | ✅    | —           | —              |
+| Administración y auditoría               | ✅    | —           | —              |
+| Cambiar su propia contraseña             | ✅    | ✅          | ✅             |
+
+Reglas complementarias:
+
+- **Tareas.** Quien tiene una tarea asignada (y acceso a ella) puede marcarla como hecha; no puede cancelarla. Una tarea con expediente solo se asigna a alguien con acceso a ese expediente. Las tareas sin expediente las ven quien la creó, la persona asignada y el Administrador; las editan quien la creó y el Administrador.
+- **Clientes.** Un cliente sin expedientes vigentes lo ven y editan el Administrador y todos los abogados (para abrirle un caso). Con expedientes, lo ven y editan el Administrador y los abogados con acceso a alguno; cada uno ve **solo** los expedientes de ese cliente a los que tiene acceso, sin contadores de los demás. El asistente solo ve los clientes de sus expedientes y no los edita.
+- **Pagos.** Los pagos sin expediente solo los ve y gestiona el Administrador.
+- **Dashboard, calendario, reportes y búsqueda.** Cada usuario ve solo los datos de sus expedientes visibles (incluidos KPI, contadores y gráficos); el Administrador ve todo el estudio.
+- **Equipo.** No se agrega a un Administrador (ya ve todo) ni al responsable. Para quitar a alguien con tareas abiertas en el expediente, primero se reasignan. Cada acceso otorgado, cambiado o quitado queda en la auditoría y en el historial del expediente.
 
 ## 6. Módulos
 
@@ -188,6 +219,7 @@ erDiagram
     Usuario ||--o{ Sesion : "inicia"
     Usuario ||--o{ Cuenta : "credenciales"
     Usuario ||--o{ Expediente : "es responsable de"
+    Usuario ||--o{ AccesoExpediente : "recibe acceso"
     Usuario ||--o{ Tarea : "tiene asignadas"
     Usuario ||--o{ Pago : "registra"
     Usuario ||--o{ Documento : "sube"
@@ -198,6 +230,7 @@ erDiagram
     Juzgado ||--o{ Expediente : "tramita"
     EtapaProcesal ||--o{ Expediente : "etapa actual"
 
+    Expediente ||--o{ AccesoExpediente : "se comparte con"
     Expediente ||--o{ Parte : "tiene"
     Expediente ||--o{ Audiencia : "programa"
     Expediente ||--o{ Resolucion : "recibe"
@@ -219,7 +252,8 @@ erDiagram
 | **Cliente** (`clientes`) | Personas o empresas patrocinadas | `tipoDocumento` + `numeroDocumento` únicos (DNI, RUC, CE, pasaporte), contacto |
 | **Juzgado** (`juzgados`) | Catálogo de órganos jurisdiccionales | `nombre` único, distrito judicial, especialidad, `activo` |
 | **EtapaProcesal** (`etapas_procesales`) | Catálogo de etapas | `orden`, `especialidad` (vacía = común a todas), `activo` |
-| **Expediente** (`expedientes`) | Proceso judicial: entidad central | `codigo` único (`número-incidente-año-especialidad`), `especialidad`, `materia`, `estado` (EN_TRÁMITE, PARA_SENTENCIA, APELACIÓN, CONCLUIDO), `honorariosPactados` (decimal 12,2), cliente, juzgado, abogado responsable y etapa |
+| **Expediente** (`expedientes`) | Proceso judicial: entidad central | `codigo` único (`número-incidente-año-especialidad`), `especialidad`, `materia`, `estado` (EN_TRÁMITE, PARA_SENTENCIA, APELACIÓN, CONCLUIDO), `honorariosPactados` (decimal 12,2), cliente, juzgado, `abogadoResponsableId` (único responsable, Admin o Abogado) y etapa |
+| **AccesoExpediente** (`accesos_expediente`) | Con quién se compartió el expediente | `usuarioId`, `nivel` (LECTURA, COLABORADOR), `verPagos`, `venceEl` (fecha opcional), `otorgadoPorId`; único por expediente + usuario |
 | **Parte** (`partes`) | Demandantes y demandados | `tipo`, documento, `esCliente` (la parte que representa el estudio), abogado contrario |
 | **Audiencia** (`audiencias`) | Diligencias programadas | `fechaHora` con zona horaria (se muestra en hora de Lima), `modalidad`, `lugar` o enlace, `estado`, `alertaEnviadaAt` |
 | **Resolucion** (`resoluciones`) | Decretos, autos y sentencias | `numero`, `tipo`, fechas de emisión y notificación, PDF opcional |
@@ -234,7 +268,7 @@ erDiagram
 - **Borrado lógico.** Expediente, Cliente, Parte, Audiencia, Resolución, Pago, Documento y Tarea tienen `deletedAt`. "Eliminar" solo marca la fecha, y las consultas filtran `deletedAt IS NULL`.
   - Al eliminar un expediente se marcan con **la misma fecha** sus partes, audiencias, resoluciones, documentos, pagos y tareas.
   - Al restaurarlo desde la papelera vuelven **solo** los registros que se eliminaron con él; los que ya se habían eliminado antes por separado siguen eliminados.
-- **Integridad referencial.** Las relaciones usan `onDelete: Restrict`, así que nada se borra físicamente en cascada. Solo las sesiones y cuentas se eliminan junto con su usuario.
+- **Integridad referencial.** Las relaciones usan `onDelete: Restrict`, así que nada se borra físicamente en cascada. Solo las sesiones y cuentas se eliminan junto con su usuario, y los accesos compartidos junto con su expediente o usuario (que nunca se borran físicamente).
 - **Auditoría.** Cada creación, edición, eliminación y restauración de expedientes, pagos y usuarios (y también de clientes, audiencias, documentos, tareas, partes, resoluciones y catálogos) se registra **dentro de la misma transacción** que el cambio: si la auditoría falla, el cambio se revierte. Las contraseñas nunca se guardan en el historial.
 - **Fechas.** Las fechas de calendario (inicio, emisión, pago, límite) son `DATE`. La fecha y hora de las audiencias es `TIMESTAMPTZ` y se muestra en `America/Lima`.
 - **Dinero.** Los montos usan `DECIMAL(12,2)`, nunca números de coma flotante.
@@ -248,7 +282,7 @@ La fase 7 incluyó una revisión de seguridad completa; sus hallazgos se corrigi
 | Contraseñas hasheadas | bcrypt con costo 12 ([`src/lib/contrasena.ts`](src/lib/contrasena.ts)). La política exige de 10 a 72 caracteres, con letras y números |
 | Sesiones en cookies `httpOnly` y `secure` | Cookie `__Secure-sj.session_token` con `HttpOnly`, `Secure` (en producción) y `SameSite=Lax`. La sesión vive en la base de datos, dura 8 h y no se renueva sola |
 | Límite de intentos de login | 20 intentos por IP cada 15 min, y 5 contraseñas fallidas por cuenta → bloqueo de 15 min. El intento se reserva de forma atómica, a prueba de ráfagas en paralelo |
-| Autorización por rol en el **servidor** | Son tres capas: (1) el [proxy](src/proxy.ts) protege las secciones de administración; (2) cada página llama a `requerirPermiso`; (3) cada server action y route handler llama a `autorizar` ([`src/lib/sesion.ts`](src/lib/sesion.ts)) |
+| Autorización por rol **y por expediente** en el **servidor** | Tres capas: (1) el [proxy](src/proxy.ts) protege las secciones de administración; (2) cada página llama a `requerirPermiso`; (3) cada server action y route handler llama a `autorizar` ([`src/lib/sesion.ts`](src/lib/sesion.ts)) y, si actúa sobre un expediente o algo que le pertenece, a `autorizarEnExpediente` ([`src/lib/acceso.ts`](src/lib/acceso.ts)) dentro de la misma transacción. Sin acceso se responde **404** (el expediente "no existe"); con acceso pero sin permiso, 403. Las consultas usan filtros de visibilidad, así que listados, KPI, calendario, reportes y búsquedas nunca incluyen expedientes ajenos (§5) |
 | Validación con Zod en cliente y servidor | El mismo esquema valida el formulario (React Hook Form) y la server action (`safeParse`) |
 | Auditoría | Ver §7.3 |
 | Borrado lógico | Ver §7.3 |
@@ -289,9 +323,9 @@ SMTP_FROM="Estudio García Ruiz <cuenta@gmail.com>"
 
 ## 10. Puesta en producción
 
-### 10.1. En Vercel (con la misma base de Supabase)
+### 10.1. En Vercel (schema `public` de Supabase)
 
-La aplicación y tu computadora usan **la misma base de datos**: lo que se crea en un lado se ve en el otro. Los documentos se guardan en **Vercel Blob (privado)**, porque el disco de Vercel es temporal. Pon el mismo token en tu `.env` local para que ambos lados vean los mismos archivos.
+Producción usa el schema **`public`** del proyecto de Supabase; tu computadora usa el schema **`desarrollo`** del mismo proyecto (§10.3). Los documentos de producción se guardan en **Vercel Blob (privado)**, porque el disco de Vercel es temporal; en desarrollo van a `storage/documentos/`.
 
 1. **Sube el repositorio a GitHub** (puede ser privado).
 2. **En Vercel**, ve a *Add New → Project*, importa el repositorio y espera a que detecte Next.js. No despliegues todavía.
@@ -300,7 +334,7 @@ La aplicación y tu computadora usan **la misma base de datos**: lo que se crea 
 
    | Variable | Valor en Vercel |
    |---|---|
-   | `DATABASE_URL`, `DIRECT_URL` | Las mismas de tu `.env` |
+   | `DATABASE_URL`, `DIRECT_URL` | Las del proyecto de Supabase **sin** el parámetro `schema` (= `public`, producción) |
    | `BETTER_AUTH_URL` | La dirección pública, p. ej. `https://sistema-juridico.vercel.app` |
    | `BETTER_AUTH_SECRET`, `CRON_SECRET` | **Nuevos**, generados con el comando de §3.3 |
    | `SMTP_*` | Las mismas de tu `.env` (o vacías para el modo simulación) |
@@ -334,7 +368,35 @@ Lista de verificación:
 - [ ] No ejecutar el seed. Crear el primer Administrador real y desactivar o eliminar las cuentas `.test`.
 - [ ] Desactivar la Data API de Supabase o verificar RLS (§3.6).
 - [ ] **Documentos:** en Vercel van a Vercel Blob privado (§10.1). En un servidor propio sin token, se guardan en `storage/documentos/`, que debe ser un disco persistente con copias de seguridad. Todo el acceso pasa por [`src/lib/almacenamiento.ts`](src/lib/almacenamiento.ts).
-- [ ] Copias de seguridad de la base (Supabase las ofrece en sus planes de pago, o con `pg_dump`).
+- [ ] Copias de seguridad de la base (Supabase las ofrece en sus planes de pago, o con `pg_dump` / `npm run db:respaldo`).
+
+### 10.3. Dos entornos en el mismo proyecto de Supabase
+
+| Schema | Entorno | Quién lo usa | Documentos |
+|---|---|---|---|
+| `public` | **Producción** (demo en Vercel) | Vercel: `DATABASE_URL` y `DIRECT_URL` **sin** `schema` | Vercel Blob (privado) |
+| `desarrollo` | **Desarrollo** (tu computadora) | `.env` local con `schema=desarrollo` en ambas URL | `storage/documentos/` |
+
+**Por qué schemas y no dos proyectos.** El plan gratuito de Supabase permite solo 2 proyectos. Un schema es un espacio de nombres separado dentro de la misma base: las tablas de `desarrollo` y las de `public` no se mezclan, cada una tiene su propio historial de migraciones (`_prisma_migrations`) y su propia protección RLS. Así se prueban cambios con datos de prueba sin tocar los datos de la demo.
+
+**Cómo se elige el schema.** La CLI de Prisma (migraciones, seed) lo toma del parámetro `?schema=` de `DIRECT_URL`. La aplicación lo toma de `DATABASE_URL` en [`src/lib/db.ts`](src/lib/db.ts) y se lo pasa al adaptador de PostgreSQL, que no lo lee solo. El seed se niega a correr sobre `public`.
+
+```env
+# .env local (desarrollo)
+DATABASE_URL="postgresql://…:6543/postgres?pgbouncer=true&schema=desarrollo"
+DIRECT_URL="postgresql://…:5432/postgres?schema=desarrollo"
+# BLOB_READ_WRITE_TOKEN=""   ← comentado: los PDF van a storage/documentos/
+```
+
+**Cómo se pasan los cambios de desarrollo a producción.** Siempre con migraciones, nunca copiando datos:
+
+1. Se cambia `prisma/schema.prisma` y se escribe la migración en `prisma/migrations/` (revisando el SQL: ninguna migración debe borrar datos; si Prisma propone `DROP COLUMN` para un renombre, se reescribe con `RENAME`).
+2. Se aplica y prueba en `desarrollo`: `npm run db:deploy`, `npm run db:seed`, `npm run test:permisos`.
+3. Se hace un respaldo de `public`: `npm run db:respaldo` (queda en `backups/`, fuera de Git).
+4. Se aplican las mismas migraciones a `public` con la URL de producción (`DIRECT_URL` sin `schema`): `npx prisma migrate deploy`.
+5. Se despliega el código en Vercel (push a `main`).
+
+Los datos de cada entorno se quedan en su schema; la asignación de datos que necesite una migración (por ejemplo, el responsable de cada expediente) va **dentro** del archivo de migración, no en el seed, para que también se aplique en producción.
 
 ## 11. Scripts disponibles
 
@@ -348,6 +410,8 @@ Lista de verificación:
 | `npm run db:migrate` | Crea una migración nueva a partir de cambios en el schema (desarrollo) |
 | `npm run db:seed` | Borra los datos y carga los datos de prueba. Si la base tiene datos, pide confirmación (§3.4) |
 | `npm run documentos:a-blob` | Sube a Vercel Blob los PDF de `storage/documentos/` (una vez, al pasar a Vercel) |
+| `npm run db:respaldo [schema]` | Respaldo lógico de solo lectura del schema (`public` por defecto) en `backups/` (JSON + SQL de restauración) |
+| `npm run test:permisos` | 88 pruebas de la matriz de permisos por HTTP. Requiere `npm run dev`, el schema `desarrollo` y el seed recién cargado |
 | `npm run db:studio` | Explorador visual de la base (Prisma Studio) |
 | `npm run db:generate` | Regenera el cliente de Prisma |
 
