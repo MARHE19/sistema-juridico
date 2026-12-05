@@ -3,11 +3,11 @@
 import { revalidatePath } from "next/cache";
 
 import { ErrorDeNegocio, erroresDeValidacion, respuestaDeError } from "@/lib/acciones";
+import { autorizarEnExpediente, noEncontrado } from "@/lib/acceso";
 import { eliminarArchivo, guardarArchivo, limitePlataformaMb } from "@/lib/almacenamiento";
 import { diferencias, instantanea, registrarAuditoria } from "@/lib/auditoria";
 import { prisma } from "@/lib/db";
 import type { EstadoFormulario } from "@/lib/errores";
-import { autorizar } from "@/lib/sesion";
 import { desdeFormData } from "@/lib/validacion";
 
 import { esquemaEdicionDocumento, esquemaSubida } from "./esquemas";
@@ -20,9 +20,10 @@ function refrescar(expedienteId: string) {
 
 export async function subirDocumento(_p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("documentos:subir");
     const r = esquemaSubida.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
+    // Antes de leer el archivo: responsable, colaborador o Admin del expediente.
+    const { usuario } = await autorizarEnExpediente(r.data.expedienteId, "editarContenido");
 
     // ── Validación del archivo en el servidor ──
     const archivo = fd.get("archivo");
@@ -39,13 +40,11 @@ export async function subirDocumento(_p: EstadoFormulario, fd: FormData): Promis
       throw new ErrorDeNegocio("El contenido del archivo no corresponde a su extensión.", "archivo");
     }
 
-    const expediente = await prisma.expediente.findFirst({ where: { id: r.data.expedienteId, deletedAt: null }, select: { id: true } });
-    if (!expediente) throw new ErrorDeNegocio("El expediente no existe o fue eliminado.", "expedienteId");
-
     // Primero el disco, luego la BD; si la BD falla, se borra el archivo (sin huérfanos).
     const guardado = await guardarArchivo(contenido);
     try {
       await prisma.$transaction(async (tx) => {
+        await autorizarEnExpediente(r.data.expedienteId, "editarContenido", tx); // sigue vigente al guardar
         const doc = await tx.documento.create({
           data: {
             expedienteId: r.data.expedienteId,
@@ -75,13 +74,13 @@ export async function subirDocumento(_p: EstadoFormulario, fd: FormData): Promis
 
 export async function editarDocumento(id: string, _p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("documentos:editar");
     const r = esquemaEdicionDocumento.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 
     const expedienteId = await prisma.$transaction(async (tx) => {
-      const actual = await tx.documento.findFirst({ where: { id, deletedAt: null, expediente: { deletedAt: null } } });
-      if (!actual) throw new ErrorDeNegocio("El documento ya no existe o fue eliminado.");
+      const actual = await tx.documento.findFirst({ where: { id, deletedAt: null } });
+      if (!actual) throw noEncontrado();
+      const { usuario } = await autorizarEnExpediente(actual.expedienteId, "editarContenido", tx);
       // Al renombrar se conserva siempre la extensión original (el contenido no cambia).
       const ext = extensionDe(actual.nombreOriginal);
       const base = nombreSeguro(r.data.nombre).replace(new RegExp(`\\.${ext}$`, "i"), "");
@@ -105,10 +104,10 @@ export async function editarDocumento(id: string, _p: EstadoFormulario, fd: Form
 /** Borrado lógico: el archivo se conserva en disco (puede restaurarse), pero ya no se descarga. */
 export async function eliminarDocumento(id: string): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("documentos:eliminar");
     const expedienteId = await prisma.$transaction(async (tx) => {
       const actual = await tx.documento.findFirst({ where: { id, deletedAt: null } });
-      if (!actual) throw new ErrorDeNegocio("El documento ya no existe o fue eliminado.");
+      if (!actual) throw noEncontrado();
+      const { usuario } = await autorizarEnExpediente(actual.expedienteId, "eliminarContenido", tx);
       await tx.documento.update({ where: { id }, data: { deletedAt: new Date() } });
       await tx.resolucion.updateMany({ where: { documentoId: id }, data: { documentoId: null } });
       await registrarAuditoria(tx, { usuarioId: usuario.id, accion: "ELIMINAR", entidad: "DOCUMENTO", entidadId: id, cambios: { antes: instantanea(actual) } });

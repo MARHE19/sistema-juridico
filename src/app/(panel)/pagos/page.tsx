@@ -26,9 +26,10 @@ export default async function PaginaPagos({ searchParams }: PageProps<"/pagos">)
     listarPagos(filtros),
     resumenPagos(),
     clientesParaSeleccion(),
-    expedientesParaSeleccion(),
+    expedientesParaSeleccion("gestionarPagos"), // donde es responsable (Admin: todos)
   ]);
-  const puedeCrear = tienePermiso(usuario.rol, "pagos:crear");
+  const sinExpediente = tienePermiso(usuario.rol, "pagos:sinExpediente");
+  const puedeCrear = tienePermiso(usuario.rol, "pagos:gestionar") && (sinExpediente || expedientes.length > 0);
 
   return (
     <>
@@ -43,7 +44,7 @@ export default async function PaginaPagos({ searchParams }: PageProps<"/pagos">)
             </span>
           )
         }
-        acciones={puedeCrear && <BotonRegistrarPago clientes={clientes} expedientes={expedientes} />}
+        acciones={puedeCrear && <BotonRegistrarPago clientes={clientes} expedientes={expedientes} permitirSinExpediente={sinExpediente} />}
       />
 
       <section aria-label="Indicadores" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -81,8 +82,7 @@ export default async function PaginaPagos({ searchParams }: PageProps<"/pagos">)
               filas={resultado.filas}
               clientes={clientes}
               expedientes={expedientes}
-              puedeEditar={tienePermiso(usuario.rol, "pagos:editar")}
-              puedeEliminar={tienePermiso(usuario.rol, "pagos:eliminar")}
+              permitirSinExpediente={sinExpediente}
               hayFiltros={Boolean(filtros.q || filtros.metodo || filtros.concepto)}
             />
             <Paginacion

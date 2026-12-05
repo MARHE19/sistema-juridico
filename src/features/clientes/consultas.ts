@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { TipoDocumentoIdentidad } from "@/generated/prisma/enums";
+import { clientesVisibles, expedientesConPagos, expedientesVisibles, pagosVisibles } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { leerOpcion, leerPagina, leerTexto, paginar, totalPaginas } from "@/lib/paginacion";
 import { tienePermiso } from "@/lib/permisos";
@@ -18,10 +19,10 @@ export function leerFiltrosClientes(sp: Record<string, string | string[] | undef
 }
 
 export async function listarClientes(filtros: FiltrosClientes) {
-  await autorizar("clientes:ver");
+  const usuario = await autorizar("clientes:ver");
   const contiene = (v: string) => ({ contains: v, mode: "insensitive" as const });
   const where: Prisma.ClienteWhereInput = {
-    deletedAt: null,
+    AND: [clientesVisibles(usuario)],
     tipoDocumento: filtros.tipo,
     ...(filtros.q && {
       OR: [{ nombre: contiene(filtros.q) }, { numeroDocumento: contiene(filtros.q) }, { email: contiene(filtros.q) }],
@@ -41,25 +42,33 @@ export async function listarClientes(filtros: FiltrosClientes) {
         numeroDocumento: true,
         telefono: true,
         email: true,
-        _count: { select: { expedientes: { where: { deletedAt: null } } } },
+        // Solo cuenta los expedientes que el usuario ve (sin indicios de los demás).
+        _count: { select: { expedientes: { where: expedientesVisibles(usuario) } } },
       },
     }),
   ]);
   return { filas, total, pagina: filtros.pagina, totalPaginas: totalPaginas(total) };
 }
 
+/**
+ * Ficha del cliente: null si no existe o si el usuario no puede verlo. Solo
+ * muestra los expedientes del cliente que el usuario ve, y los pagos y
+ * honorarios de aquellos cuyos pagos puede ver (los pagos sin expediente, solo el Admin).
+ */
 export async function obtenerDetalleCliente(id: string) {
   const usuario = await autorizar("clientes:ver");
+  const conPagos = expedientesConPagos(usuario);
+  const pagosDelCliente: Prisma.PagoWhereInput = { AND: [pagosVisibles(usuario), { clienteId: id }] };
   const c = await prisma.cliente.findFirst({
-    where: { id, deletedAt: null },
+    where: { AND: [{ id }, clientesVisibles(usuario)] },
     include: {
       expedientes: {
-        where: { deletedAt: null },
+        where: expedientesVisibles(usuario),
         orderBy: [{ anio: "desc" }, { numero: "desc" }],
-        select: { id: true, codigo: true, materia: true, estado: true, honorariosPactados: true, abogadoResponsable: { select: { nombre: true } } },
+        select: { id: true, codigo: true, materia: true, estado: true, abogadoResponsable: { select: { nombre: true } } },
       },
       pagos: {
-        where: { deletedAt: null },
+        where: pagosDelCliente,
         orderBy: { fecha: "desc" },
         take: 20,
         select: { id: true, fecha: true, monto: true, metodo: true, concepto: true, expediente: { select: { codigo: true } } },
@@ -68,8 +77,13 @@ export async function obtenerDetalleCliente(id: string) {
   });
   if (!c) return null;
 
-  const totalPagado = await prisma.pago.aggregate({ where: { clienteId: id, deletedAt: null }, _sum: { monto: true } });
-  const pactado = c.expedientes.reduce((s, e) => s + Number(e.honorariosPactados), 0);
+  const [totalPagado, expedientesConPagosDelCliente] = await Promise.all([
+    prisma.pago.aggregate({ where: pagosDelCliente, _sum: { monto: true } }),
+    prisma.expediente.findMany({ where: { AND: [conPagos, { clienteId: id }] }, select: { honorariosPactados: true } }),
+  ]);
+  const pactado = expedientesConPagosDelCliente.reduce((s, e) => s + Number(e.honorariosPactados), 0);
+  // El resumen de pagos solo se muestra si ve los pagos de alguno de sus expedientes.
+  const verPagos = usuario.rol === "ADMIN" || expedientesConPagosDelCliente.length > 0;
 
   return {
     id: c.id,
@@ -81,9 +95,9 @@ export async function obtenerDetalleCliente(id: string) {
     direccion: c.direccion,
     notas: c.notas,
     creado: c.createdAt,
-    expedientes: c.expedientes.map((e) => ({ ...e, honorariosPactados: Number(e.honorariosPactados) })),
+    expedientes: c.expedientes,
     pagos: c.pagos.map((p) => ({ ...p, monto: p.monto.toFixed(2) })),
-    resumen: { pactado, pagado: Number(totalPagado._sum.monto ?? 0) },
+    resumen: verPagos ? { pactado, pagado: Number(totalPagado._sum.monto ?? 0) } : null,
     permisos: {
       editar: tienePermiso(usuario.rol, "clientes:editar"),
       eliminar: tienePermiso(usuario.rol, "clientes:eliminar"),

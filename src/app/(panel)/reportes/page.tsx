@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Reportes" };
 
 export default async function PaginaReportes() {
   await requerirPermiso("reportes:ver");
-  const expedientes = await expedientesParaSeleccion();
+  const expedientes = await expedientesParaSeleccion("ver");
   const hoy = hoyEnLima();
   const inicioMes = `${hoy.slice(0, 7)}-01`;
   const en30 = diaRelativo(30);

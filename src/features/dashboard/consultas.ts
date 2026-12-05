@@ -2,6 +2,7 @@ import "server-only";
 
 import { Especialidad } from "@/generated/prisma/enums";
 import { NOMBRES_ESPECIALIDAD } from "@/features/expedientes/codigo";
+import { audienciasVisibles, expedientesConPagos, expedientesVisibles, pagosVisibles, tareasVisibles } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { fechaDesdeInput, hoyEnLima } from "@/lib/formato";
 import { autorizar } from "@/lib/sesion";
@@ -16,28 +17,34 @@ function inicioDeMes(atras: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * KPI, gráficos y listas del inicio. Todo se calcula solo sobre los
+ * expedientes visibles para el usuario (el Admin ve el estudio completo); los
+ * ingresos, solo sobre los pagos que puede ver.
+ */
 export async function obtenerDashboard() {
   const usuario = await autorizar("dashboard:ver");
   const ahora = new Date();
   const en7Dias = new Date(ahora.getTime() + 7 * 86_400_000);
   const hoy = fechaDesdeInput(hoyEnLima());
-  const vigente = { deletedAt: null };
-  const expedienteVigente = { expediente: vigente };
+  const expedientes = expedientesVisibles(usuario);
+  const audiencias = audienciasVisibles(usuario);
   const abiertas = { in: ["PENDIENTE", "EN_PROGRESO"] as ("PENDIENTE" | "EN_PROGRESO")[] };
-  const tareaVisible = { deletedAt: null, OR: [{ expedienteId: null }, { expediente: vigente }] };
+  const tareaVisible = tareasVisibles(usuario);
+  const noConcluido = { estado: { not: "CONCLUIDO" as const } };
 
   const [
     activos, totalExpedientes, porEspecialidad,
     audiencias7, proximas,
     tareasAbiertas, tareasMias, tareasVencidas, listaTareas,
-    pagos6Meses,
+    pagos6Meses, expedientesConIngresos,
   ] = await Promise.all([
-    prisma.expediente.count({ where: { ...vigente, estado: { not: "CONCLUIDO" } } }),
-    prisma.expediente.count({ where: vigente }),
-    prisma.expediente.groupBy({ by: ["especialidad"], where: { ...vigente, estado: { not: "CONCLUIDO" } }, _count: true }),
-    prisma.audiencia.count({ where: { ...vigente, ...expedienteVigente, estado: "PROGRAMADA", fechaHora: { gte: ahora, lte: en7Dias } } }),
+    prisma.expediente.count({ where: { AND: [expedientes, noConcluido] } }),
+    prisma.expediente.count({ where: expedientes }),
+    prisma.expediente.groupBy({ by: ["especialidad"], where: { AND: [expedientes, noConcluido] }, _count: true }),
+    prisma.audiencia.count({ where: { AND: [audiencias, { estado: "PROGRAMADA", fechaHora: { gte: ahora, lte: en7Dias } }] } }),
     prisma.audiencia.findMany({
-      where: { ...vigente, ...expedienteVigente, estado: "PROGRAMADA", fechaHora: { gte: ahora } },
+      where: { AND: [audiencias, { estado: "PROGRAMADA", fechaHora: { gte: ahora } }] },
       orderBy: { fechaHora: "asc" },
       take: 5,
       select: {
@@ -45,11 +52,11 @@ export async function obtenerDashboard() {
         expediente: { select: { id: true, codigo: true, cliente: { select: { nombre: true } }, abogadoResponsable: { select: { nombre: true } } } },
       },
     }),
-    prisma.tarea.count({ where: { ...tareaVisible, estado: abiertas } }),
-    prisma.tarea.count({ where: { ...tareaVisible, estado: abiertas, asignadoAId: usuario.id } }),
-    prisma.tarea.count({ where: { ...tareaVisible, estado: abiertas, fechaLimite: { lt: hoy } } }),
+    prisma.tarea.count({ where: { AND: [tareaVisible, { estado: abiertas }] } }),
+    prisma.tarea.count({ where: { AND: [tareaVisible, { estado: abiertas, asignadoAId: usuario.id }] } }),
+    prisma.tarea.count({ where: { AND: [tareaVisible, { estado: abiertas, fechaLimite: { lt: hoy } }] } }),
     prisma.tarea.findMany({
-      where: { ...tareaVisible, estado: abiertas },
+      where: { AND: [tareaVisible, { estado: abiertas }] },
       orderBy: [{ fechaLimite: "asc" }, { prioridad: "desc" }],
       take: 6,
       select: {
@@ -58,10 +65,13 @@ export async function obtenerDashboard() {
       },
     }),
     prisma.pago.findMany({
-      where: { ...vigente, fecha: { gte: fechaDesdeInput(inicioDeMes(5)) } },
+      where: { AND: [pagosVisibles(usuario), { fecha: { gte: fechaDesdeInput(inicioDeMes(5)) } }] },
       select: { fecha: true, monto: true },
     }),
+    prisma.expediente.count({ where: expedientesConPagos(usuario) }),
   ]);
+  // Los ingresos solo se muestran a quien puede ver pagos de algún expediente.
+  const verIngresos = usuario.rol === "ADMIN" || expedientesConIngresos > 0;
 
   // Ingresos de los últimos 6 meses (incluye meses sin pagos, con valor 0).
   const meses = Array.from({ length: 6 }, (_, i) => inicioDeMes(5 - i).slice(0, 7));
@@ -84,6 +94,7 @@ export async function obtenerDashboard() {
 
   return {
     usuario,
+    verIngresos,
     kpis: {
       activos, totalExpedientes, audiencias7,
       tareasAbiertas, tareasMias, tareasVencidas,

@@ -24,7 +24,7 @@ import { esquemaEstudio, esquemaEtapa, esquemaJuzgado } from "./esquemas";
  */
 export async function cambiarMiContrasena(_p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("dashboard:ver");
+    const usuario = await autorizar("cuenta:cambiarContrasena");
     const r = esquemaCambiarMiContrasena.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 

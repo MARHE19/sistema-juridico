@@ -5,16 +5,16 @@ import { crearExpediente } from "@/features/expedientes/acciones";
 import { FormularioExpediente } from "@/features/expedientes/components/formulario-expediente";
 import { opcionesFormularioExpediente } from "@/features/expedientes/consultas";
 import { hoyEnLima } from "@/lib/formato";
-import { tienePermiso } from "@/lib/permisos";
 import { requerirPermiso } from "@/lib/sesion";
 
 export const metadata: Metadata = { title: "Nuevo expediente" };
 
 export default async function PaginaNuevoExpediente() {
-  const usuario = await requerirPermiso("expedientes:crear");
+  const usuario = await requerirPermiso("expedientes:crear"); // Admin o Abogado
   const opciones = await opcionesFormularioExpediente();
   const hoy = hoyEnLima();
-  const esAbogado = opciones.abogados.some((a) => a.id === usuario.id);
+  // El abogado queda como responsable de lo que crea; el Admin elige al responsable.
+  const esAdmin = usuario.rol === "ADMIN";
 
   return (
     <>
@@ -27,10 +27,7 @@ export default async function PaginaNuevoExpediente() {
         accion={crearExpediente}
         opciones={opciones}
         urlCancelar="/expedientes"
-        permisos={{
-          estado: tienePermiso(usuario.rol, "expedientes:cambiarEstado"),
-          honorarios: tienePermiso(usuario.rol, "pagos:editar"),
-        }}
+        permisos={{ estado: true, honorarios: true, responsable: esAdmin }}
         valoresIniciales={{
           numero: "",
           incidente: "",
@@ -40,7 +37,7 @@ export default async function PaginaNuevoExpediente() {
           sumilla: "",
           clienteId: "",
           juzgadoId: "",
-          abogadoResponsableId: esAbogado ? usuario.id : "",
+          abogadoResponsableId: esAdmin ? "" : usuario.id,
           etapaId: "",
           estado: "EN_TRAMITE",
           honorariosPactados: "0",

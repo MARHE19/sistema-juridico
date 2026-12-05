@@ -20,28 +20,28 @@ export type FilaPagoUI = PagoEditable & {
   cliente: { nombre: string };
   expediente: { id: string; codigo: string; deletedAt: Date | null } | null;
   registradoPor: { nombre: string };
+  /** Permisos de ESTE usuario en esta fila (según su relación con el expediente). */
+  permisos: { editar: boolean; eliminar: boolean };
 };
 
 export function TablaPagos({
   filas,
   clientes,
   expedientes,
-  puedeEditar,
-  puedeEliminar,
+  permitirSinExpediente,
   hayFiltros,
 }: {
   filas: FilaPagoUI[];
   clientes: ClienteSeleccion[];
   expedientes: ExpedienteSeleccion[];
-  puedeEditar: boolean;
-  puedeEliminar: boolean;
+  permitirSinExpediente: boolean;
   hayFiltros: boolean;
 }) {
   const [editando, setEditando] = useState<PagoEditable | null>(null);
   if (filas.length === 0) {
     return <EstadoVacio titulo={hayFiltros ? "No hay pagos con esos filtros." : "Aún no hay pagos registrados."} />;
   }
-  const conAcciones = puedeEditar || puedeEliminar;
+  const conAcciones = filas.some((f) => f.permisos.editar || f.permisos.eliminar);
 
   return (
     <>
@@ -82,12 +82,12 @@ export function TablaPagos({
                 <TableCell className="text-right font-semibold tabular-nums">{soles(p.monto)}</TableCell>
                 {conAcciones && (
                   <TableCell className="text-right whitespace-nowrap">
-                    {puedeEditar && (
+                    {p.permisos.editar && (
                       <Button variant="ghost" size="icon" aria-label="Editar pago" onClick={() => setEditando(p)}>
                         <Pencil aria-hidden />
                       </Button>
                     )}
-                    {puedeEliminar && (
+                    {p.permisos.eliminar && (
                       <ConfirmarAccion
                         disparador={
                           <Button variant="ghost" size="icon" className="text-destructive" aria-label="Eliminar pago">
@@ -107,7 +107,13 @@ export function TablaPagos({
         </Table>
       </div>
       {editando && (
-        <FormularioPago pago={editando} clientes={clientes} expedientes={expedientes} alCerrar={() => setEditando(null)} />
+        <FormularioPago
+          pago={editando}
+          clientes={clientes}
+          expedientes={expedientes}
+          permitirSinExpediente={permitirSinExpediente}
+          alCerrar={() => setEditando(null)}
+        />
       )}
     </>
   );

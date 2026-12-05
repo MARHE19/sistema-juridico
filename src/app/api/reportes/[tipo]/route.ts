@@ -1,11 +1,11 @@
 import { REPORTES, SOLO_PDF, type TipoReporte } from "@/features/reportes/definiciones";
 import { prisma } from "@/lib/db";
-import { ErrorDeAutorizacion } from "@/lib/errores";
+import { ErrorDeAutorizacion, estadoHttp } from "@/lib/errores";
 import { generarExcel } from "@/lib/exportar/excel";
 import { generarPdf } from "@/lib/exportar/pdf";
 import { hoyEnLima } from "@/lib/formato";
 import { tienePermiso } from "@/lib/permisos";
-import { autorizar } from "@/lib/sesion";
+import { autorizar, type UsuarioActual } from "@/lib/sesion";
 
 /**
  * Descarga de reportes: /api/reportes/<tipo>?formato=pdf|xlsx&<filtros>
@@ -13,12 +13,12 @@ import { autorizar } from "@/lib/sesion";
  * Los filtros se validan con Zod; los valores inválidos se ignoran.
  */
 export async function GET(solicitud: Request, { params }: RouteContext<"/api/reportes/[tipo]">) {
-  let usuario;
+  let usuario: UsuarioActual;
   try {
     usuario = await autorizar("reportes:ver");
   } catch (error) {
     if (error instanceof ErrorDeAutorizacion) {
-      return Response.json({ error: error.message }, { status: error.motivo === "NO_AUTENTICADO" ? 401 : 403 });
+      return Response.json({ error: error.message }, { status: estadoHttp(error) });
     }
     throw error;
   }
@@ -37,7 +37,14 @@ export async function GET(solicitud: Request, { params }: RouteContext<"/api/rep
   const filtros = definicion.filtros.safeParse(Object.fromEntries(url.searchParams));
   if (!filtros.success) return Response.json({ error: "Filtros no válidos." }, { status: 400 });
 
-  const reporte = await (definicion.generar as (f: unknown) => ReturnType<typeof definicion.generar>)(filtros.data);
+  // Cada reporte se limita a los datos visibles para el usuario.
+  let reporte;
+  try {
+    reporte = await (definicion.generar as (f: unknown, u: typeof usuario) => ReturnType<typeof definicion.generar>)(filtros.data, usuario);
+  } catch (error) {
+    if (error instanceof ErrorDeAutorizacion) return Response.json({ error: error.message }, { status: estadoHttp(error) });
+    throw error;
+  }
   if (!reporte) return Response.json({ error: "No encontrado" }, { status: 404 });
 
   const config = await prisma.configuracionEstudio.findUnique({ where: { id: 1 }, select: { nombre: true, direccion: true } });

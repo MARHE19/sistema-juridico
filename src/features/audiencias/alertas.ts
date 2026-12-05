@@ -28,7 +28,8 @@ function limiteDeAviso(dias: number): Date {
   return fechaHoraDesdeInputs(destino, "23:59");
 }
 
-export async function procesarAlertasDeAudiencias(): Promise<ResultadoAlertas> {
+/** Sin filtro (cron y Admin): todas. Con responsableId: solo los expedientes de ese abogado. */
+export async function procesarAlertasDeAudiencias(filtro?: { responsableId: string }): Promise<ResultadoAlertas> {
   const config = await prisma.configuracionEstudio.findUnique({ where: { id: 1 }, select: { diasAnticipacionAlerta: true, nombre: true } });
   const dias = config?.diasAnticipacionAlerta ?? 2;
   const ahora = new Date();
@@ -41,7 +42,7 @@ export async function procesarAlertasDeAudiencias(): Promise<ResultadoAlertas> {
         estado: "PROGRAMADA",
         alertaEnviadaAt: null,
         fechaHora: { gte: ahora, lte: limiteDeAviso(dias) },
-        expediente: { deletedAt: null },
+        expediente: { deletedAt: null, ...(filtro && { abogadoResponsableId: filtro.responsableId }) },
       },
       orderBy: { fechaHora: "asc" },
       include: {

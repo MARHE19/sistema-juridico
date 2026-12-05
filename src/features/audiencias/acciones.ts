@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 
+import { Rol } from "@/generated/prisma/enums";
 import { ErrorDeNegocio, erroresDeValidacion, respuestaDeError } from "@/lib/acciones";
+import { autorizarEnExpediente, noEncontrado } from "@/lib/acceso";
 import { diferencias, instantanea, registrarAuditoria } from "@/lib/auditoria";
 import { prisma } from "@/lib/db";
 import type { EstadoFormulario } from "@/lib/errores";
@@ -32,14 +34,12 @@ function datos(d: ReturnType<typeof esquemaAudiencia.parse>) {
 
 export async function crearAudiencia(_p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("audiencias:crear");
     const r = esquemaAudiencia.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 
     await prisma.$transaction(async (tx) => {
-      const exp = await tx.expediente.findFirst({ where: { id: r.data.expedienteId, deletedAt: null }, select: { estado: true } });
-      if (!exp) throw new ErrorDeNegocio("El expediente no existe o fue eliminado.", "expedienteId");
-      if (exp.estado === "CONCLUIDO") throw new ErrorDeNegocio("El expediente está concluido: no admite nuevas audiencias.", "expedienteId");
+      const { usuario, acceso } = await autorizarEnExpediente(r.data.expedienteId, "editarContenido", tx);
+      if (acceso.expediente.estado === "CONCLUIDO") throw new ErrorDeNegocio("El expediente está concluido: no admite nuevas audiencias.", "expedienteId");
       const a = await tx.audiencia.create({ data: { expedienteId: r.data.expedienteId, ...datos(r.data) } });
       await registrarAuditoria(tx, { usuarioId: usuario.id, accion: "CREAR", entidad: "AUDIENCIA", entidadId: a.id, cambios: { despues: instantanea(a) } });
     });
@@ -52,13 +52,13 @@ export async function crearAudiencia(_p: EstadoFormulario, fd: FormData): Promis
 
 export async function editarAudiencia(id: string, _p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("audiencias:editar");
     const r = esquemaAudiencia.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 
     const expedienteId = await prisma.$transaction(async (tx) => {
-      const actual = await tx.audiencia.findFirst({ where: { id, deletedAt: null, expediente: { deletedAt: null } } });
-      if (!actual) throw new ErrorDeNegocio("La audiencia ya no existe o fue eliminada.");
+      const actual = await tx.audiencia.findFirst({ where: { id, deletedAt: null } });
+      if (!actual) throw noEncontrado();
+      const { usuario } = await autorizarEnExpediente(actual.expedienteId, "editarContenido", tx);
       if (r.data.expedienteId !== actual.expedienteId) {
         throw new ErrorDeNegocio("Una audiencia no puede cambiar de expediente.", "expedienteId");
       }
@@ -84,10 +84,10 @@ export async function editarAudiencia(id: string, _p: EstadoFormulario, fd: Form
 
 export async function eliminarAudiencia(id: string): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("audiencias:eliminar");
     const expedienteId = await prisma.$transaction(async (tx) => {
       const actual = await tx.audiencia.findFirst({ where: { id, deletedAt: null } });
-      if (!actual) throw new ErrorDeNegocio("La audiencia ya no existe o fue eliminada.");
+      if (!actual) throw noEncontrado();
+      const { usuario } = await autorizarEnExpediente(actual.expedienteId, "eliminarContenido", tx);
       await tx.audiencia.update({ where: { id }, data: { deletedAt: new Date() } });
       await registrarAuditoria(tx, { usuarioId: usuario.id, accion: "ELIMINAR", entidad: "AUDIENCIA", entidadId: id, cambios: { antes: instantanea(actual) } });
       return actual.expedienteId;
@@ -99,11 +99,14 @@ export async function eliminarAudiencia(id: string): Promise<EstadoFormulario> {
   }
 }
 
-/** Botón "Enviar alertas ahora". */
+/**
+ * Botón "Enviar alertas ahora". El Admin envía las de todo el estudio; un
+ * abogado, solo las de los expedientes de los que es responsable.
+ */
 export async function enviarAlertasAhora(): Promise<EstadoFormulario & { resultado?: ResultadoAlertas }> {
   try {
-    await autorizar("audiencias:enviarAlertas");
-    const resultado = await procesarAlertasDeAudiencias();
+    const usuario = await autorizar("audiencias:enviarAlertas");
+    const resultado = await procesarAlertasDeAudiencias(usuario.rol === Rol.ADMIN ? undefined : { responsableId: usuario.id });
     revalidatePath("/audiencias");
     const n = resultado.detalle.length;
     const mensaje =

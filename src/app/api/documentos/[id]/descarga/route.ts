@@ -1,35 +1,42 @@
 import { createHash } from "node:crypto";
 
+import { autorizarEnExpediente } from "@/lib/acceso";
 import { leerArchivo } from "@/lib/almacenamiento";
 import { prisma } from "@/lib/db";
-import { ErrorDeAutorizacion } from "@/lib/errores";
+import { ErrorDeAutorizacion, estadoHttp } from "@/lib/errores";
 import { autorizar } from "@/lib/sesion";
+
+const NO_ENCONTRADO = () => Response.json({ error: "No encontrado" }, { status: 404 });
 
 /**
  * Descarga de un documento. Los archivos viven fuera de `public/`, así que
- * esta es la ÚNICA forma de obtenerlos: exige sesión y permiso, rechaza
+ * esta es la ÚNICA forma de obtenerlos: exige sesión y ACCESO AL EXPEDIENTE
+ * del documento (sin acceso responde 404, igual que si no existiera), rechaza
  * documentos eliminados y verifica la integridad (SHA-256) antes de enviar.
  */
 export async function GET(_solicitud: Request, { params }: RouteContext<"/api/documentos/[id]/descarga">) {
   try {
     await autorizar("documentos:ver");
+    const { id } = await params;
+    if (!/^[a-z0-9]{20,32}$/.test(id)) return NO_ENCONTRADO();
+
+    const documento = await prisma.documento.findFirst({
+      where: { id, deletedAt: null },
+      select: { expedienteId: true, nombreOriginal: true, claveAlmacenamiento: true, tipoMime: true, sha256: true },
+    });
+    if (!documento) return NO_ENCONTRADO();
+    await autorizarEnExpediente(documento.expedienteId, "ver");
+    return await entregar(id, documento);
   } catch (error) {
     if (error instanceof ErrorDeAutorizacion) {
-      const estado = error.motivo === "NO_AUTENTICADO" ? 401 : 403;
-      return Response.json({ error: error.message }, { status: estado });
+      const estado = estadoHttp(error);
+      return estado === 404 ? NO_ENCONTRADO() : Response.json({ error: error.message }, { status: estado });
     }
     throw error;
   }
+}
 
-  const { id } = await params;
-  if (!/^[a-z0-9]{20,32}$/.test(id)) return Response.json({ error: "No encontrado" }, { status: 404 });
-
-  const documento = await prisma.documento.findFirst({
-    where: { id, deletedAt: null, expediente: { deletedAt: null } },
-    select: { nombreOriginal: true, claveAlmacenamiento: true, tipoMime: true, sha256: true },
-  });
-  if (!documento) return Response.json({ error: "No encontrado" }, { status: 404 });
-
+async function entregar(id: string, documento: { nombreOriginal: string; claveAlmacenamiento: string; tipoMime: string; sha256: string }) {
   let contenido: Buffer;
   try {
     contenido = await leerArchivo(documento.claveAlmacenamiento);

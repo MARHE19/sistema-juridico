@@ -21,7 +21,7 @@ export default async function PaginaAudiencias({ searchParams }: PageProps<"/aud
   const filtros = leerFiltrosAudiencias(await searchParams);
   const [resultado, expedientes, inminentes] = await Promise.all([
     listarAudiencias(filtros),
-    expedientesParaSeleccion(),
+    expedientesParaSeleccion("editarContenido"),
     audienciasInminentes(2),
   ]);
   const p = (permiso: Parameters<typeof tienePermiso>[1]) => tienePermiso(usuario.rol, permiso);
@@ -35,7 +35,7 @@ export default async function PaginaAudiencias({ searchParams }: PageProps<"/aud
         acciones={
           <>
             {p("audiencias:enviarAlertas") && <EnviarAlertas />}
-            {p("audiencias:crear") && <BotonProgramarAudiencia expedientes={expedientes} />}
+            {expedientes.length > 0 && <BotonProgramarAudiencia expedientes={expedientes} />}
           </>
         }
       />
@@ -77,8 +77,6 @@ export default async function PaginaAudiencias({ searchParams }: PageProps<"/aud
           <TablaAudiencias
             filas={resultado.filas}
             expedientes={expedientes}
-            puedeEditar={p("audiencias:editar")}
-            puedeEliminar={p("audiencias:eliminar")}
           />
           <Paginacion
             ruta="/audiencias"

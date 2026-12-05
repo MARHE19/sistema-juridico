@@ -24,7 +24,7 @@ export default async function PaginaCliente({ params }: PageProps<"/clientes/[id
   const c = await obtenerDetalleCliente(id);
   if (!c) notFound();
 
-  const saldo = c.resumen.pactado - c.resumen.pagado;
+  const saldo = c.resumen ? c.resumen.pactado - c.resumen.pagado : 0;
 
   return (
     <>
@@ -123,6 +123,8 @@ export default async function PaginaCliente({ params }: PageProps<"/clientes/[id
         </Card>
       </div>
 
+      {/* Solo si ve los pagos de alguno de los expedientes del cliente. */}
+      {c.resumen && (
       <Card>
         <CardHeader>
           <CardTitle>Pagos</CardTitle>
@@ -163,6 +165,7 @@ export default async function PaginaCliente({ params }: PageProps<"/clientes/[id
           )}
         </CardContent>
       </Card>
+      )}
     </>
   );
 }

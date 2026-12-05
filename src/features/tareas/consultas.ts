@@ -2,6 +2,8 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { EstadoTarea, PrioridadTarea } from "@/generated/prisma/enums";
+import { Rol } from "@/generated/prisma/enums";
+import { tareasVisibles } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { fechaDesdeInput, hoyEnLima } from "@/lib/formato";
 import { leerOpcion, leerPagina, leerTexto, paginar, totalPaginas } from "@/lib/paginacion";
@@ -28,25 +30,25 @@ export async function listarTareas(f: FiltrosTareas) {
   const hoy = fechaDesdeInput(hoyEnLima());
 
   const where: Prisma.TareaWhereInput = {
-    deletedAt: null,
+    AND: [
+      tareasVisibles(usuario),
+      ...(f.q
+        ? [
+            {
+              OR: [
+                { titulo: contiene(f.q) },
+                { descripcion: contiene(f.q) },
+                { expediente: { codigo: contiene(f.q.replace(/\./g, "-")) } },
+                { asignadoA: { nombre: contiene(f.q) } },
+              ],
+            },
+          ]
+        : []),
+    ],
     estado: f.estado,
     prioridad: f.prioridad,
     ...(f.alcance === "mias" && { asignadoAId: usuario.id }),
     ...(f.alcance === "vencidas" && { fechaLimite: { lt: hoy }, estado: f.estado ?? { in: ["PENDIENTE", "EN_PROGRESO"] } }),
-    // Si la tarea tiene expediente, este debe seguir vigente.
-    OR: [{ expedienteId: null }, { expediente: { deletedAt: null } }],
-    ...(f.q && {
-      AND: [
-        {
-          OR: [
-            { titulo: contiene(f.q) },
-            { descripcion: contiene(f.q) },
-            { expediente: { codigo: contiene(f.q.replace(/\./g, "-")) } },
-            { asignadoA: { nombre: contiene(f.q) } },
-          ],
-        },
-      ],
-    }),
   };
 
   const [total, filas] = await prisma.$transaction([
@@ -58,14 +60,26 @@ export async function listarTareas(f: FiltrosTareas) {
       ...paginar(f.pagina),
       select: {
         id: true, titulo: true, descripcion: true, fechaLimite: true, prioridad: true, estado: true, completadaAt: true,
-        asignadoAId: true, expedienteId: true,
+        asignadoAId: true, expedienteId: true, creadoPorId: true,
         asignadoA: { select: { nombre: true } },
         creadoPor: { select: { nombre: true } },
-        expediente: { select: { id: true, codigo: true } },
+        expediente: { select: { id: true, codigo: true, abogadoResponsableId: true } },
       },
     }),
   ]);
-  return { filas, total, pagina: f.pagina, totalPaginas: totalPaginas(total), usuarioId: usuario.id };
+  // Gestionar (editar/eliminar): Admin; responsable si tiene expediente; creador si no.
+  // Es solo para mostrar botones: las acciones lo vuelven a verificar.
+  const esAdmin = usuario.rol === Rol.ADMIN;
+  const conPermisos = filas.map(({ expediente, creadoPorId, ...t }) => {
+    const gestionar = esAdmin || (expediente ? expediente.abogadoResponsableId === usuario.id : creadoPorId === usuario.id);
+    return {
+      ...t,
+      expediente: expediente && { id: expediente.id, codigo: expediente.codigo },
+      // Quien la tiene asignada puede actualizar su avance (marcarla como hecha).
+      permisos: { editar: gestionar, eliminar: gestionar, cambiarEstado: gestionar || t.asignadoAId === usuario.id },
+    };
+  });
+  return { filas: conPermisos, total, pagina: f.pagina, totalPaginas: totalPaginas(total), usuarioId: usuario.id };
 }
 
 export type FilaTarea = Awaited<ReturnType<typeof listarTareas>>["filas"][number];

@@ -2,6 +2,8 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { ConceptoPago, MetodoPago } from "@/generated/prisma/enums";
+import { Rol } from "@/generated/prisma/enums";
+import { expedientesConPagos, pagosVisibles, permisosPorExpediente } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { fechaDesdeInput, hoyEnLima } from "@/lib/formato";
 import { leerOpcion, leerPagina, leerTexto, paginar, totalPaginas } from "@/lib/paginacion";
@@ -19,10 +21,10 @@ export function leerFiltrosPagos(sp: Record<string, string | string[] | undefine
 }
 
 export async function listarPagos(f: FiltrosPagos) {
-  await autorizar("pagos:ver");
+  const usuario = await autorizar("pagos:ver");
   const contiene = (v: string) => ({ contains: v, mode: "insensitive" as const });
   const where: Prisma.PagoWhereInput = {
-    deletedAt: null,
+    AND: [pagosVisibles(usuario)],
     cliente: { deletedAt: null },
     metodo: f.metodo,
     concepto: f.concepto,
@@ -49,31 +51,43 @@ export async function listarPagos(f: FiltrosPagos) {
       },
     }),
   ]);
+  // Editar: responsable del expediente o Admin (sin expediente, solo Admin). Eliminar: solo Admin.
+  const permisos = await permisosPorExpediente(usuario, filas.flatMap((p) => (p.expedienteId ? [p.expedienteId] : [])));
+  const esAdmin = usuario.rol === Rol.ADMIN;
   return {
-    filas: filas.map((p) => ({ ...p, monto: p.monto.toFixed(2) })),
+    filas: filas.map((p) => ({
+      ...p,
+      monto: p.monto.toFixed(2),
+      permisos: {
+        editar: p.expedienteId ? Boolean(permisos.get(p.expedienteId)?.gestionarPagos) : esAdmin,
+        eliminar: esAdmin,
+      },
+    })),
     total,
     pagina: f.pagina,
     totalPaginas: totalPaginas(total),
   };
 }
 
-/** Indicadores y expedientes con mayor saldo por cobrar. */
+/** Indicadores y expedientes con mayor saldo por cobrar (solo de los expedientes cuyos pagos puede ver). */
 export async function resumenPagos() {
-  await autorizar("pagos:ver");
+  const usuario = await autorizar("pagos:ver");
   const inicioMes = fechaDesdeInput(`${hoyEnLima().slice(0, 7)}-01`);
+  const conPagos = expedientesConPagos(usuario);
+  const visibles = pagosVisibles(usuario);
 
   const [expedientes, pagadoPorExpediente, totalCobrado, cobradoMes] = await Promise.all([
     prisma.expediente.findMany({
-      where: { deletedAt: null, honorariosPactados: { gt: 0 } },
+      where: { AND: [conPagos, { honorariosPactados: { gt: 0 } }] },
       select: { id: true, codigo: true, honorariosPactados: true, cliente: { select: { nombre: true } } },
     }),
     prisma.pago.groupBy({
       by: ["expedienteId"],
-      where: { deletedAt: null, concepto: "HONORARIOS", expedienteId: { not: null }, expediente: { deletedAt: null } },
+      where: { deletedAt: null, concepto: "HONORARIOS", expedienteId: { not: null }, expediente: conPagos },
       _sum: { monto: true },
     }),
-    prisma.pago.aggregate({ where: { deletedAt: null }, _sum: { monto: true } }),
-    prisma.pago.aggregate({ where: { deletedAt: null, fecha: { gte: inicioMes } }, _sum: { monto: true }, _count: true }),
+    prisma.pago.aggregate({ where: visibles, _sum: { monto: true } }),
+    prisma.pago.aggregate({ where: { AND: [visibles, { fecha: { gte: inicioMes } }] }, _sum: { monto: true }, _count: true }),
   ]);
 
   const pagado = new Map(pagadoPorExpediente.map((g) => [g.expedienteId, Number(g._sum.monto ?? 0)]));

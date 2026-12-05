@@ -1,7 +1,10 @@
 import "server-only";
 
+import { redirect } from "next/navigation";
+
 import type { Prisma } from "@/generated/prisma/client";
 import { Especialidad, EstadoExpediente, Rol } from "@/generated/prisma/enums";
+import { accesoAExpediente, accesoVigente, clientesVisibles, expedientesVisibles } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { leerOpcion, leerPagina, leerTexto, paginar, totalPaginas, type ResultadoPaginado } from "@/lib/paginacion";
 import { tienePermiso } from "@/lib/permisos";
@@ -9,8 +12,9 @@ import { autorizar } from "@/lib/sesion";
 
 /**
  * Capa de acceso a datos del módulo Expedientes. Cada función verifica el
- * permiso, excluye registros eliminados (deletedAt) y devuelve DTOs con solo
- * lo que la interfaz necesita (los Decimal se convierten a texto).
+ * permiso, se limita a los expedientes visibles para el usuario (el Admin ve
+ * todos; los demás, los suyos y los compartidos con ellos), excluye registros
+ * eliminados (deletedAt) y devuelve DTOs con solo lo que la interfaz necesita.
  */
 
 // ── Listado ──────────────────────────────────────────────────────────────────
@@ -37,14 +41,14 @@ export function leerFiltrosExpedientes(sp: Record<string, string | string[] | un
 }
 
 export async function listarExpedientes(filtros: FiltrosExpedientes) {
-  await autorizar("expedientes:ver");
+  const usuario = await autorizar("expedientes:ver");
 
   // Como en el prototipo: un punto en el número se interpreta como guion.
   const q = filtros.q?.replace(/\./g, "-");
   const contiene = (valor: string) => ({ contains: valor, mode: "insensitive" as const });
 
   const where: Prisma.ExpedienteWhereInput = {
-    deletedAt: null,
+    AND: [expedientesVisibles(usuario)],
     especialidad: filtros.especialidad,
     estado: filtros.estado,
     anio: filtros.anio,
@@ -85,11 +89,12 @@ export async function listarExpedientes(filtros: FiltrosExpedientes) {
 
 /** Opciones para los filtros del listado. */
 export async function opcionesFiltroExpedientes() {
-  await autorizar("expedientes:ver");
+  const usuario = await autorizar("expedientes:ver");
+  const visibles = expedientesVisibles(usuario);
   const [anios, abogados] = await Promise.all([
-    prisma.expediente.groupBy({ by: ["anio"], where: { deletedAt: null }, orderBy: { anio: "desc" } }),
+    prisma.expediente.groupBy({ by: ["anio"], where: visibles, orderBy: { anio: "desc" } }),
     prisma.usuario.findMany({
-      where: { rol: { in: [Rol.ADMIN, Rol.ABOGADO] }, expedientesACargo: { some: { deletedAt: null } } },
+      where: { rol: { in: [Rol.ADMIN, Rol.ABOGADO] }, expedientesACargo: { some: visibles } },
       orderBy: { nombre: "asc" },
       select: { id: true, nombre: true },
     }),
@@ -99,14 +104,17 @@ export async function opcionesFiltroExpedientes() {
 
 // ── Formulario ───────────────────────────────────────────────────────────────
 
-/** Catálogos para crear/editar. Incluye el valor actual aunque ya esté inactivo. */
+/**
+ * Catálogos para crear/editar. Incluye el valor actual aunque ya esté inactivo.
+ * Clientes: solo los que el usuario puede ver (más el actual del expediente).
+ */
 export async function opcionesFormularioExpediente(actual?: { juzgadoId: string; abogadoResponsableId: string; etapaId: string; clienteId: string }) {
-  await autorizar("expedientes:ver");
+  const usuario = await autorizar("expedientes:ver");
   // Ojo: en Prisma `{ id: undefined }` no filtra nada; solo se agrega si hay valor.
   const tambien = (id?: string) => (id ? [{ id }] : []);
   const [clientes, juzgados, abogados, etapas] = await Promise.all([
     prisma.cliente.findMany({
-      where: { OR: [{ deletedAt: null }, ...tambien(actual?.clienteId)] },
+      where: { OR: [clientesVisibles(usuario), ...tambien(actual?.clienteId)] },
       orderBy: { nombre: "asc" },
       select: { id: true, nombre: true, tipoDocumento: true, numeroDocumento: true },
     }),
@@ -131,14 +139,23 @@ export async function opcionesFormularioExpediente(actual?: { juzgadoId: string;
 
 export type OpcionesFormularioExpediente = Awaited<ReturnType<typeof opcionesFormularioExpediente>>;
 
-/** Datos del expediente para precargar el formulario de edición. */
+/**
+ * Datos del expediente para precargar el formulario de edición, con los
+ * permisos por campo. null si no existe o si no tiene acceso (404); con
+ * acceso de solo lectura, redirige a "Acceso denegado".
+ * Los honorarios solo se envían a quien puede modificarlos.
+ */
 export async function obtenerExpedienteParaEditar(id: string) {
-  await autorizar("expedientes:editar");
-  const e = await prisma.expediente.findFirst({ where: { id, deletedAt: null } });
-  if (!e) return null;
+  const usuario = await autorizar("expedientes:ver");
+  const acceso = await accesoAExpediente(usuario, id);
+  if (!acceso) return null;
+  if (!acceso.permisos.editar) redirect("/acceso-denegado");
+  const { permisos } = acceso;
+  const e = await prisma.expediente.findUniqueOrThrow({ where: { id } });
   return {
     id: e.id,
     codigo: e.codigo,
+    permisos: { estado: permisos.cambiarEstado, honorarios: permisos.gestionarPagos, responsable: permisos.reasignar },
     valores: {
       numero: e.numero,
       incidente: e.incidente ?? "",
@@ -151,7 +168,7 @@ export async function obtenerExpedienteParaEditar(id: string) {
       abogadoResponsableId: e.abogadoResponsableId,
       etapaId: e.etapaId,
       estado: e.estado,
-      honorariosPactados: e.honorariosPactados.toFixed(2),
+      honorariosPactados: permisos.gestionarPagos ? e.honorariosPactados.toFixed(2) : "0",
       fechaInicio: e.fechaInicio.toISOString().slice(0, 10),
       fechaConclusion: e.fechaConclusion?.toISOString().slice(0, 10) ?? "",
       observaciones: e.observaciones ?? "",
@@ -161,16 +178,25 @@ export async function obtenerExpedienteParaEditar(id: string) {
 
 // ── Detalle ──────────────────────────────────────────────────────────────────
 
+/**
+ * Ficha del expediente. null si no existe o si el usuario no tiene acceso
+ * (para él, el expediente no existe → 404). Pagos y honorarios solo se leen
+ * si puede verlos; los permisos que recibe la interfaz salen de la matriz
+ * rol + relación (src/lib/permisos.ts).
+ */
 export async function obtenerDetalleExpediente(id: string) {
   const usuario = await autorizar("expedientes:ver");
+  const acceso = await accesoAExpediente(usuario, id);
+  if (!acceso) return null;
+  const { permisos, relacion } = acceso;
   const vivo = { deletedAt: null };
 
-  const e = await prisma.expediente.findFirst({
-    where: { id, deletedAt: null },
+  const e = await prisma.expediente.findUniqueOrThrow({
+    where: { id },
     include: {
       cliente: { select: { id: true, nombre: true, tipoDocumento: true, numeroDocumento: true, telefono: true, email: true } },
       juzgado: { select: { nombre: true, distritoJudicial: true } },
-      abogadoResponsable: { select: { nombre: true, email: true } },
+      abogadoResponsable: { select: { id: true, nombre: true, email: true, rol: true } },
       etapa: { select: { nombre: true } },
       partes: { where: vivo, orderBy: [{ esCliente: "desc" }, { tipo: "asc" }, { createdAt: "asc" }] },
       audiencias: { where: vivo, orderBy: { fechaHora: "desc" } },
@@ -180,20 +206,31 @@ export async function obtenerDetalleExpediente(id: string) {
         orderBy: { createdAt: "desc" },
         select: { id: true, nombreOriginal: true, categoria: true, tamanoBytes: true, createdAt: true, subidoPor: { select: { nombre: true } } },
       },
+      // Sin permiso para ver pagos, ni siquiera se consultan.
       pagos: {
-        where: vivo,
+        where: permisos.verPagos ? vivo : { id: { in: [] } },
         orderBy: { fecha: "desc" },
         select: { id: true, fecha: true, monto: true, metodo: true, concepto: true, numeroOperacion: true },
+      },
+      accesos: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true, nivel: true, verPagos: true, venceEl: true, createdAt: true,
+          usuario: { select: { id: true, nombre: true, rol: true, activo: true } },
+          otorgadoPor: { select: { nombre: true } },
+        },
       },
       _count: { select: { tareas: { where: { deletedAt: null, estado: { in: ["PENDIENTE", "EN_PROGRESO"] } } } } },
     },
   });
-  if (!e) return null;
 
   const pagadoHonorarios = e.pagos
     .filter((p) => p.concepto === "HONORARIOS")
     .reduce((suma, p) => suma + Number(p.monto), 0);
   const pactado = Number(e.honorariosPactados);
+  const vigentes = new Set(
+    (await prisma.accesoExpediente.findMany({ where: { expedienteId: id, ...accesoVigente() }, select: { id: true } })).map((a) => a.id),
+  );
 
   return {
     id: e.id,
@@ -221,22 +258,30 @@ export async function obtenerDetalleExpediente(id: string) {
     documentos: e.documentos,
     pagos: e.pagos.map((p) => ({ ...p, monto: p.monto.toFixed(2) })),
     tareasAbiertas: e._count.tareas,
-    honorarios: { pactado, pagado: pagadoHonorarios, saldo: pactado - pagadoHonorarios },
+    honorarios: permisos.verPagos ? { pactado, pagado: pagadoHonorarios, saldo: pactado - pagadoHonorarios } : null,
+    equipo: e.accesos.map((a) => ({
+      id: a.id,
+      usuario: a.usuario,
+      nivel: a.nivel,
+      verPagos: a.verPagos,
+      venceEl: a.venceEl ? a.venceEl.toISOString().slice(0, 10) : null,
+      vigente: vigentes.has(a.id),
+      otorgadoPor: a.otorgadoPor.nombre,
+      desde: a.createdAt,
+    })),
+    relacion,
+    usuarioId: usuario.id,
     permisos: {
-      editar: tienePermiso(usuario.rol, "expedientes:editar"),
-      eliminar: tienePermiso(usuario.rol, "expedientes:eliminar"),
-      eliminarDetalle: tienePermiso(usuario.rol, "expedientes:eliminarDetalle"),
+      ...permisos,
       verHistorial: tienePermiso(usuario.rol, "auditoria:ver"),
-      programarAudiencia: tienePermiso(usuario.rol, "audiencias:crear") && e.estado !== "CONCLUIDO",
-      subirDocumento: tienePermiso(usuario.rol, "documentos:subir"),
-      registrarPago: tienePermiso(usuario.rol, "pagos:crear"),
+      programarAudiencia: permisos.editarContenido && e.estado !== "CONCLUIDO",
     },
   };
 }
 
 export type DetalleExpediente = NonNullable<Awaited<ReturnType<typeof obtenerDetalleExpediente>>>;
 
-/** Historial de auditoría del expediente y de sus partes y resoluciones. */
+/** Historial de auditoría del expediente, de sus partes y resoluciones y de su equipo (solo Admin). */
 export async function obtenerHistorialExpediente(id: string) {
   await autorizar("auditoria:ver");
   const [partes, resoluciones] = await Promise.all([
@@ -249,6 +294,8 @@ export async function obtenerHistorialExpediente(id: string) {
         { entidad: "EXPEDIENTE", entidadId: id },
         { entidad: "PARTE", entidadId: { in: partes.map((p) => p.id) } },
         { entidad: "RESOLUCION", entidadId: { in: resoluciones.map((r) => r.id) } },
+        // Los accesos se auditan con el id del expediente (ver features/equipo).
+        { entidad: "ACCESO_EXPEDIENTE", entidadId: id },
       ],
     },
     orderBy: { fecha: "desc" },

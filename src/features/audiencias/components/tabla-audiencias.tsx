@@ -20,6 +20,8 @@ const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "o
 
 export type FilaAudienciaUI = AudienciaEditable & {
   alertaEnviadaAt: Date | null;
+  /** Permisos de ESTE usuario en esta fila (según su relación con el expediente). */
+  permisos: { editar: boolean; eliminar: boolean };
   expediente: { id: string; codigo: string; cliente: { nombre: string }; juzgado: { nombre: string }; abogadoResponsable: { nombre: string } };
 };
 
@@ -27,14 +29,10 @@ export type FilaAudienciaUI = AudienciaEditable & {
 export function TablaAudiencias({
   filas,
   expedientes,
-  puedeEditar,
-  puedeEliminar,
   vacio = "No hay audiencias con esos filtros.",
 }: {
   filas: FilaAudienciaUI[];
   expedientes: ExpedienteSeleccion[];
-  puedeEditar: boolean;
-  puedeEliminar: boolean;
   vacio?: string;
 }) {
   const [editando, setEditando] = useState<AudienciaEditable | null>(null);
@@ -83,14 +81,14 @@ export function TablaAudiencias({
                 </div>
                 {a.resultado && <div className="text-xs text-muted-foreground italic">{a.resultado}</div>}
               </div>
-              {(puedeEditar || puedeEliminar) && (
+              {(a.permisos.editar || a.permisos.eliminar) && (
                 <div className="flex shrink-0">
-                  {puedeEditar && (
+                  {a.permisos.editar && (
                     <Button variant="ghost" size="icon" aria-label={`Editar ${a.tipo}`} onClick={() => setEditando(a)}>
                       <Pencil aria-hidden />
                     </Button>
                   )}
-                  {puedeEliminar && (
+                  {a.permisos.eliminar && (
                     <ConfirmarAccion
                       disparador={
                         <Button variant="ghost" size="icon" className="text-destructive" aria-label={`Eliminar ${a.tipo}`}>

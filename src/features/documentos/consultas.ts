@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { CategoriaDocumento } from "@/generated/prisma/enums";
+import { documentosVisibles, permisosPorExpediente } from "@/lib/acceso";
 import { limitePlataformaMb } from "@/lib/almacenamiento";
 import { prisma } from "@/lib/db";
 import { leerOpcion, leerPagina, leerTexto, paginar, totalPaginas } from "@/lib/paginacion";
@@ -18,11 +19,10 @@ export function leerFiltrosDocumentos(sp: Record<string, string | string[] | und
 }
 
 export async function listarDocumentos(f: FiltrosDocumentos) {
-  await autorizar("documentos:ver");
+  const usuario = await autorizar("documentos:ver");
   const contiene = (v: string) => ({ contains: v, mode: "insensitive" as const });
   const where: Prisma.DocumentoWhereInput = {
-    deletedAt: null,
-    expediente: { deletedAt: null },
+    AND: [documentosVisibles(usuario)],
     categoria: f.categoria,
     ...(f.q && {
       OR: [
@@ -46,7 +46,12 @@ export async function listarDocumentos(f: FiltrosDocumentos) {
       },
     }),
   ]);
-  return { filas, total, pagina: f.pagina, totalPaginas: totalPaginas(total) };
+  const permisos = await permisosPorExpediente(usuario, filas.map((d) => d.expediente.id));
+  const conPermisos = filas.map((d) => {
+    const p = permisos.get(d.expediente.id);
+    return { ...d, permisos: { editar: Boolean(p?.editarContenido), eliminar: Boolean(p?.eliminarContenido) } };
+  });
+  return { filas: conPermisos, total, pagina: f.pagina, totalPaginas: totalPaginas(total) };
 }
 
 export async function tamanoMaximoArchivoMb(): Promise<number> {

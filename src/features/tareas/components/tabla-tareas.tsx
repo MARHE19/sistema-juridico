@@ -23,14 +23,18 @@ export type FilaTareaUI = TareaEditable & {
   asignadoA: { nombre: string };
   creadoPor: { nombre: string };
   expediente: { id: string; codigo: string } | null;
+  /** Editar/eliminar (responsable o Admin; sin expediente, quien la creó) y cambiar su estado. */
+  permisos: { editar: boolean; eliminar: boolean; cambiarEstado: boolean };
 };
 
 /** Cambio rápido de estado desde la fila. */
 function SelectorEstado({ tarea }: { tarea: FilaTareaUI }) {
   const [pendiente, iniciar] = useTransition();
+  // Quien solo la tiene asignada puede avanzarla o marcarla como hecha, no cancelarla.
+  const lista = opciones(ESTADOS_TAREA).filter((o) => tarea.permisos.editar || o.valor !== "CANCELADA" || tarea.estado === "CANCELADA");
   return (
     <CampoSelect
-      opciones={opciones(ESTADOS_TAREA)}
+      opciones={lista}
       valor={tarea.estado}
       deshabilitado={pendiente}
       className="h-8 w-36"
@@ -50,21 +54,20 @@ export function TablaTareas({
   usuarios,
   expedientes,
   usuarioActual,
-  puedeEditar,
-  puedeEliminar,
+  conAcceso,
   hayFiltros,
 }: {
   filas: FilaTareaUI[];
   usuarios: UsuarioSeleccion[];
   expedientes: ExpedienteSeleccion[];
   usuarioActual: string;
-  puedeEditar: boolean;
-  puedeEliminar: boolean;
+  conAcceso: Record<string, string[]>;
   hayFiltros: boolean;
 }) {
   const [editando, setEditando] = useState<TareaEditable | null>(null);
   if (filas.length === 0) return <EstadoVacio titulo={hayFiltros ? "No hay tareas con esos filtros." : "No hay tareas registradas."} />;
   const hoy = hoyEnLima();
+  const conAcciones = filas.some((f) => f.permisos.editar || f.permisos.eliminar);
 
   return (
     <>
@@ -77,7 +80,7 @@ export function TablaTareas({
               <TableHead>Fecha límite</TableHead>
               <TableHead className="hidden sm:table-cell">Prioridad</TableHead>
               <TableHead>Estado</TableHead>
-              {(puedeEditar || puedeEliminar) && <TableHead className="w-20" />}
+              {conAcciones && <TableHead className="w-20" />}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -85,7 +88,7 @@ export function TablaTareas({
               const abierta = t.estado === "PENDIENTE" || t.estado === "EN_PROGRESO";
               const limite = t.fechaLimite.toISOString().slice(0, 10);
               const vencida = abierta && limite < hoy;
-              const puedeCambiarEstado = puedeEditar || t.asignadoAId === usuarioActual;
+              const puedeCambiarEstado = t.permisos.cambiarEstado;
               return (
                 <TableRow key={t.id} className={cn(!abierta && "opacity-70")}>
                   <TableCell className="max-w-96 min-w-56 whitespace-normal">
@@ -120,14 +123,14 @@ export function TablaTareas({
                       <Insignia tono={ESTADOS_TAREA[t.estado].tono}>{ESTADOS_TAREA[t.estado].etiqueta}</Insignia>
                     )}
                   </TableCell>
-                  {(puedeEditar || puedeEliminar) && (
+                  {conAcciones && (
                     <TableCell className="text-right whitespace-nowrap">
-                      {puedeEditar && (
+                      {t.permisos.editar && (
                         <Button variant="ghost" size="icon" aria-label={`Editar ${t.titulo}`} onClick={() => setEditando(t)}>
                           <Pencil aria-hidden />
                         </Button>
                       )}
-                      {puedeEliminar && (
+                      {t.permisos.eliminar && (
                         <ConfirmarAccion
                           disparador={
                             <Button variant="ghost" size="icon" className="text-destructive" aria-label={`Eliminar ${t.titulo}`}>
@@ -153,6 +156,7 @@ export function TablaTareas({
           usuarios={usuarios}
           expedientes={expedientes}
           usuarioActual={usuarioActual}
+          conAcceso={conAcceso}
           alCerrar={() => setEditando(null)}
         />
       )}

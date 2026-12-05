@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { BarraLateral } from "@/components/layout/barra-lateral";
 import { Encabezado } from "@/components/layout/encabezado";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { audienciasVisibles } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { requerirUsuario } from "@/lib/sesion";
 
@@ -15,9 +16,8 @@ export default async function LayoutPanel({ children }: LayoutProps<"/">) {
     cookies(),
     prisma.audiencia.count({
       where: {
-        deletedAt: null,
+        ...audienciasVisibles(usuario), // solo las de sus expedientes
         estado: "PROGRAMADA",
-        expediente: { deletedAt: null },
         fechaHora: { gte: ahora, lte: new Date(ahora.getTime() + 2 * 24 * 60 * 60 * 1000) },
       },
     }),

@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { EstadoAudiencia } from "@/generated/prisma/enums";
+import { audienciasVisibles, permisosPorExpediente } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { leerOpcion, leerPagina, leerTexto, paginar, totalPaginas } from "@/lib/paginacion";
 import { autorizar } from "@/lib/sesion";
@@ -21,13 +22,12 @@ export function leerFiltrosAudiencias(sp: Record<string, string | string[] | und
 }
 
 export async function listarAudiencias(f: FiltrosAudiencias) {
-  await autorizar("audiencias:ver");
+  const usuario = await autorizar("audiencias:ver");
   const ahora = new Date();
   const contiene = (v: string) => ({ contains: v, mode: "insensitive" as const });
 
   const where: Prisma.AudienciaWhereInput = {
-    deletedAt: null,
-    expediente: { deletedAt: null },
+    AND: [audienciasVisibles(usuario)],
     estado: f.estado,
     ...(f.periodo === "proximas" && { fechaHora: { gte: ahora } }),
     ...(f.periodo === "pasadas" && { fechaHora: { lt: ahora } }),
@@ -55,16 +55,22 @@ export async function listarAudiencias(f: FiltrosAudiencias) {
       },
     }),
   ]);
-  return { filas, total, pagina: f.pagina, totalPaginas: totalPaginas(total) };
+  // Botones por fila según la relación con cada expediente (las acciones lo vuelven a verificar).
+  const permisos = await permisosPorExpediente(usuario, filas.map((a) => a.expedienteId));
+  const conPermisos = filas.map((a) => {
+    const p = permisos.get(a.expedienteId);
+    return { ...a, permisos: { editar: Boolean(p?.editarContenido), eliminar: Boolean(p?.eliminarContenido) } };
+  });
+  return { filas: conPermisos, total, pagina: f.pagina, totalPaginas: totalPaginas(total) };
 }
 
 /** Audiencias programadas en los próximos N días (para el aviso superior). */
 export async function audienciasInminentes(dias = 2) {
-  await autorizar("audiencias:ver");
+  const usuario = await autorizar("audiencias:ver");
   const ahora = new Date();
   return prisma.audiencia.findMany({
     where: {
-      deletedAt: null, estado: "PROGRAMADA", expediente: { deletedAt: null },
+      ...audienciasVisibles(usuario), estado: "PROGRAMADA",
       fechaHora: { gte: ahora, lte: new Date(ahora.getTime() + dias * 86_400_000) },
     },
     select: { id: true, alertaEnviadaAt: true },

@@ -9,17 +9,16 @@ import { BotonSubirDocumento } from "@/features/documentos/components/formulario
 import { TablaDocumentos } from "@/features/documentos/components/tabla-documentos";
 import { leerFiltrosDocumentos, listarDocumentos, tamanoMaximoArchivoMb } from "@/features/documentos/consultas";
 import { CATEGORIAS_DOCUMENTO, opciones } from "@/lib/etiquetas";
-import { tienePermiso } from "@/lib/permisos";
 import { requerirPermiso } from "@/lib/sesion";
 
 export const metadata: Metadata = { title: "Documentos" };
 
 export default async function PaginaDocumentos({ searchParams }: PageProps<"/documentos">) {
-  const usuario = await requerirPermiso("documentos:ver");
+  await requerirPermiso("documentos:ver");
   const filtros = leerFiltrosDocumentos(await searchParams);
   const [resultado, expedientes, maximoMb] = await Promise.all([
     listarDocumentos(filtros),
-    expedientesParaSeleccion(),
+    expedientesParaSeleccion("editarContenido"),
     tamanoMaximoArchivoMb(),
   ]);
 
@@ -29,7 +28,7 @@ export default async function PaginaDocumentos({ searchParams }: PageProps<"/doc
         titulo="Documentos"
         descripcion="Archivos de los expedientes. Se guardan en un almacenamiento privado y solo se descargan con sesión."
         acciones={
-          tienePermiso(usuario.rol, "documentos:subir") && <BotonSubirDocumento expedientes={expedientes} maximoMb={maximoMb} />
+          expedientes.length > 0 && <BotonSubirDocumento expedientes={expedientes} maximoMb={maximoMb} />
         }
       />
       <Card>
@@ -40,8 +39,6 @@ export default async function PaginaDocumentos({ searchParams }: PageProps<"/doc
           />
           <TablaDocumentos
             filas={resultado.filas}
-            puedeEditar={tienePermiso(usuario.rol, "documentos:editar")}
-            puedeEliminar={tienePermiso(usuario.rol, "documentos:eliminar")}
             hayFiltros={Boolean(filtros.q || filtros.categoria)}
           />
           <Paginacion

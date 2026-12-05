@@ -2,23 +2,22 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { Prisma } from "@/generated/prisma/client";
 import { ErrorDeNegocio, erroresDeValidacion, respuestaDeError } from "@/lib/acciones";
+import { autorizarEnExpediente, noEncontrado } from "@/lib/acceso";
 import { diferencias, instantanea, registrarAuditoria } from "@/lib/auditoria";
 import { prisma } from "@/lib/db";
 import type { EstadoFormulario } from "@/lib/errores";
 import { fechaDesdeInput } from "@/lib/formato";
-import { autorizar } from "@/lib/sesion";
 import { desdeFormData } from "@/lib/validacion";
 
 import { esquemaParte, esquemaResolucion } from "./esquemas";
 
-/** Partes y resoluciones de un expediente (se gestionan desde su ficha). */
-
-async function expedienteVigente(tx: Prisma.TransactionClient, expedienteId: string) {
-  const e = await tx.expediente.findFirst({ where: { id: expedienteId, deletedAt: null }, select: { id: true } });
-  if (!e) throw new ErrorDeNegocio("El expediente ya no existe o fue eliminado.");
-}
+/**
+ * Partes y resoluciones de un expediente (se gestionan desde su ficha).
+ * Heredan el permiso del expediente: crear y editar exige "editarContenido"
+ * (responsable o colaborador) y eliminar, "eliminarContenido" (responsable o Admin).
+ * La verificación va dentro de la transacción, junto a la escritura.
+ */
 
 const refrescar = (expedienteId: string) => revalidatePath(`/expedientes/${expedienteId}`);
 
@@ -26,12 +25,11 @@ const refrescar = (expedienteId: string) => revalidatePath(`/expedientes/${exped
 
 export async function crearParte(expedienteId: string, _p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("expedientes:editar");
     const r = esquemaParte.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 
     await prisma.$transaction(async (tx) => {
-      await expedienteVigente(tx, expedienteId);
+      const { usuario } = await autorizarEnExpediente(expedienteId, "editarContenido", tx);
       const parte = await tx.parte.create({
         data: {
           expedienteId,
@@ -56,13 +54,13 @@ export async function crearParte(expedienteId: string, _p: EstadoFormulario, fd:
 
 export async function editarParte(parteId: string, _p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("expedientes:editar");
     const r = esquemaParte.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 
     const expedienteId = await prisma.$transaction(async (tx) => {
-      const actual = await tx.parte.findFirst({ where: { id: parteId, deletedAt: null, expediente: { deletedAt: null } } });
-      if (!actual) throw new ErrorDeNegocio("La parte ya no existe o fue eliminada.");
+      const actual = await tx.parte.findFirst({ where: { id: parteId, deletedAt: null } });
+      if (!actual) throw noEncontrado();
+      const { usuario } = await autorizarEnExpediente(actual.expedienteId, "editarContenido", tx);
 
       // Los datos del cliente se mantienen en el módulo Clientes: aquí solo cambia su rol.
       const datos = actual.esCliente
@@ -90,10 +88,10 @@ export async function editarParte(parteId: string, _p: EstadoFormulario, fd: For
 
 export async function eliminarParte(parteId: string): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("expedientes:eliminarDetalle");
     const expedienteId = await prisma.$transaction(async (tx) => {
-      const actual = await tx.parte.findFirst({ where: { id: parteId, deletedAt: null, expediente: { deletedAt: null } } });
-      if (!actual) throw new ErrorDeNegocio("La parte ya no existe o fue eliminada.");
+      const actual = await tx.parte.findFirst({ where: { id: parteId, deletedAt: null } });
+      if (!actual) throw noEncontrado();
+      const { usuario } = await autorizarEnExpediente(actual.expedienteId, "eliminarContenido", tx);
       if (actual.esCliente) throw new ErrorDeNegocio("No se puede quitar al cliente del expediente.");
       await tx.parte.update({ where: { id: parteId }, data: { deletedAt: new Date() } });
       await registrarAuditoria(tx, {
@@ -123,12 +121,11 @@ function datosResolucion(d: ReturnType<typeof esquemaResolucion.parse>) {
 
 export async function crearResolucion(expedienteId: string, _p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("expedientes:editar");
     const r = esquemaResolucion.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 
     await prisma.$transaction(async (tx) => {
-      await expedienteVigente(tx, expedienteId);
+      const { usuario } = await autorizarEnExpediente(expedienteId, "editarContenido", tx);
       const res = await tx.resolucion.create({ data: { expedienteId, ...datosResolucion(r.data) } });
       await registrarAuditoria(tx, {
         usuarioId: usuario.id, accion: "CREAR", entidad: "RESOLUCION", entidadId: res.id,
@@ -144,13 +141,13 @@ export async function crearResolucion(expedienteId: string, _p: EstadoFormulario
 
 export async function editarResolucion(resolucionId: string, _p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("expedientes:editar");
     const r = esquemaResolucion.safeParse(desdeFormData(fd));
     if (!r.success) return erroresDeValidacion(r.error);
 
     const expedienteId = await prisma.$transaction(async (tx) => {
-      const actual = await tx.resolucion.findFirst({ where: { id: resolucionId, deletedAt: null, expediente: { deletedAt: null } } });
-      if (!actual) throw new ErrorDeNegocio("La resolución ya no existe o fue eliminada.");
+      const actual = await tx.resolucion.findFirst({ where: { id: resolucionId, deletedAt: null } });
+      if (!actual) throw noEncontrado();
+      const { usuario } = await autorizarEnExpediente(actual.expedienteId, "editarContenido", tx);
       const actualizada = await tx.resolucion.update({ where: { id: resolucionId }, data: datosResolucion(r.data) });
       const cambios = diferencias(actual, actualizada);
       if (Object.keys(cambios.despues).length > 0) {
@@ -167,10 +164,10 @@ export async function editarResolucion(resolucionId: string, _p: EstadoFormulari
 
 export async function eliminarResolucion(resolucionId: string): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("expedientes:eliminarDetalle");
     const expedienteId = await prisma.$transaction(async (tx) => {
-      const actual = await tx.resolucion.findFirst({ where: { id: resolucionId, deletedAt: null, expediente: { deletedAt: null } } });
-      if (!actual) throw new ErrorDeNegocio("La resolución ya no existe o fue eliminada.");
+      const actual = await tx.resolucion.findFirst({ where: { id: resolucionId, deletedAt: null } });
+      if (!actual) throw noEncontrado();
+      const { usuario } = await autorizarEnExpediente(actual.expedienteId, "eliminarContenido", tx);
       await tx.resolucion.update({ where: { id: resolucionId }, data: { deletedAt: new Date() } });
       await registrarAuditoria(tx, {
         usuarioId: usuario.id, accion: "ELIMINAR", entidad: "RESOLUCION", entidadId: resolucionId,

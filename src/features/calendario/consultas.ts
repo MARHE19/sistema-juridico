@@ -1,5 +1,6 @@
 import "server-only";
 
+import { audienciasVisibles, tareasVisibles } from "@/lib/acceso";
 import { prisma } from "@/lib/db";
 import { fechaDesdeInput, fechaHoraDesdeInputs, hoyEnLima, partesFechaHoraLima } from "@/lib/formato";
 import { autorizar } from "@/lib/sesion";
@@ -26,15 +27,13 @@ export type EventoCalendario = {
 };
 
 export async function eventosDelMes(mes: string): Promise<EventoCalendario[]> {
-  await autorizar("calendario:ver");
+  const usuario = await autorizar("calendario:ver");
   const siguiente = desplazarMes(mes, 1);
-  const vigente = { deletedAt: null };
 
   const [audiencias, tareas] = await Promise.all([
     prisma.audiencia.findMany({
       where: {
-        ...vigente,
-        expediente: vigente,
+        AND: [audienciasVisibles(usuario)],
         estado: { not: "CANCELADA" },
         fechaHora: { gte: fechaHoraDesdeInputs(`${mes}-01`, "00:00"), lt: fechaHoraDesdeInputs(`${siguiente}-01`, "00:00") },
       },
@@ -43,9 +42,8 @@ export async function eventosDelMes(mes: string): Promise<EventoCalendario[]> {
     }),
     prisma.tarea.findMany({
       where: {
-        ...vigente,
+        AND: [tareasVisibles(usuario)],
         estado: { in: ["PENDIENTE", "EN_PROGRESO"] },
-        OR: [{ expedienteId: null }, { expediente: vigente }],
         fechaLimite: { gte: fechaDesdeInput(`${mes}-01`), lt: fechaDesdeInput(`${siguiente}-01`) },
       },
       orderBy: { fechaLimite: "asc" },

@@ -5,12 +5,12 @@ import { revalidatePath } from "next/cache";
 import type { Prisma } from "@/generated/prisma/client";
 import { Especialidad, Rol } from "@/generated/prisma/enums";
 import { ErrorDeNegocio, erroresDeValidacion, respuestaDeError } from "@/lib/acciones";
+import { autorizarEnExpediente, clientesVisibles } from "@/lib/acceso";
 import { diferencias, instantanea, registrarAuditoria } from "@/lib/auditoria";
 import { prisma } from "@/lib/db";
 import { ErrorDeAutorizacion, type EstadoFormulario } from "@/lib/errores";
 import { fechaDesdeInput } from "@/lib/formato";
-import { tienePermiso } from "@/lib/permisos";
-import { autorizar } from "@/lib/sesion";
+import { autorizar, type UsuarioActual } from "@/lib/sesion";
 import { desdeFormData } from "@/lib/validacion";
 
 import { construirCodigoExpediente } from "./codigo";
@@ -20,14 +20,19 @@ type Tx = Prisma.TransactionClient;
 
 // ── Reglas compartidas ───────────────────────────────────────────────────────
 
-/** Verifica que cliente, juzgado, abogado y etapa existan y sean utilizables. */
+/**
+ * Verifica que cliente, juzgado, abogado y etapa existan y sean utilizables.
+ * El cliente debe ser uno que el usuario puede ver (o el actual del expediente).
+ */
 async function validarReferencias(
   tx: Tx,
+  usuario: UsuarioActual,
   d: { clienteId: string; juzgadoId: string; abogadoResponsableId: string; etapaId: string; especialidad: Especialidad },
-  actual?: { juzgadoId: string; abogadoResponsableId: string; etapaId: string },
+  actual?: { clienteId: string; juzgadoId: string; abogadoResponsableId: string; etapaId: string },
 ) {
+  const clienteVisible = d.clienteId === actual?.clienteId ? { deletedAt: null } : clientesVisibles(usuario);
   const [cliente, juzgado, abogado, etapa] = await Promise.all([
-    tx.cliente.findFirst({ where: { id: d.clienteId, deletedAt: null } }),
+    tx.cliente.findFirst({ where: { AND: [{ id: d.clienteId }, clienteVisible] } }),
     tx.juzgado.findUnique({ where: { id: d.juzgadoId } }),
     tx.usuario.findUnique({ where: { id: d.abogadoResponsableId }, select: { rol: true, activo: true } }),
     tx.etapaProcesal.findUnique({ where: { id: d.etapaId } }),
@@ -49,15 +54,6 @@ async function validarReferencias(
   return cliente;
 }
 
-/** Primera etapa de la especialidad (o la común), para quien no puede elegirla. */
-async function etapaInicial(tx: Tx, especialidad: Especialidad): Promise<string> {
-  const etapa =
-    (await tx.etapaProcesal.findFirst({ where: { activo: true, especialidad }, orderBy: { orden: "asc" } })) ??
-    (await tx.etapaProcesal.findFirst({ where: { activo: true, especialidad: null }, orderBy: { orden: "asc" } }));
-  if (!etapa) throw new ErrorDeNegocio("No hay etapas procesales configuradas.");
-  return etapa.id;
-}
-
 async function verificarCodigoLibre(tx: Tx, codigo: string, excepto?: string) {
   const existente = await tx.expediente.findUnique({ where: { codigo }, select: { id: true, deletedAt: true } });
   if (existente && existente.id !== excepto) {
@@ -74,20 +70,20 @@ async function verificarCodigoLibre(tx: Tx, codigo: string, excepto?: string) {
 
 export async function crearExpediente(_previo: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
   try {
+    // Solo Admin y Abogado crean expedientes; quien lo crea queda como
+    // responsable (con todos sus permisos), salvo el Admin, que elige al responsable.
     const usuario = await autorizar("expedientes:crear");
     const resultado = esquemaCrearExpediente.safeParse(desdeFormData(formData));
     if (!resultado.success) return erroresDeValidacion(resultado.error);
-    const d = resultado.data;
-
-    // Quien no puede cambiar estado/etapa ni honorarios recibe los valores iniciales.
-    const puedeEstado = tienePermiso(usuario.rol, "expedientes:cambiarEstado");
-    const puedeHonorarios = tienePermiso(usuario.rol, "pagos:editar");
+    const d = {
+      ...resultado.data,
+      abogadoResponsableId: usuario.rol === Rol.ADMIN ? resultado.data.abogadoResponsableId : usuario.id,
+    };
+    const { etapaId, estado } = d;
     const codigo = construirCodigoExpediente(d);
 
     const id = await prisma.$transaction(async (tx) => {
-      const etapaId = puedeEstado ? d.etapaId : await etapaInicial(tx, d.especialidad);
-      const estado = puedeEstado ? d.estado : "EN_TRAMITE";
-      const cliente = await validarReferencias(tx, { ...d, etapaId });
+      const cliente = await validarReferencias(tx, usuario, d);
       await verificarCodigoLibre(tx, codigo);
 
       const rolContraria = d.rolCliente === "DEMANDANTE" ? "DEMANDADO" : "DEMANDANTE";
@@ -101,7 +97,7 @@ export async function crearExpediente(_previo: EstadoFormulario, formData: FormD
           materia: d.materia,
           sumilla: d.sumilla ?? null,
           estado,
-          honorariosPactados: puedeHonorarios ? d.honorariosPactados : "0",
+          honorariosPactados: d.honorariosPactados,
           fechaInicio: fechaDesdeInput(d.fechaInicio),
           fechaConclusion: estado === "CONCLUIDO" && d.fechaConclusion ? fechaDesdeInput(d.fechaConclusion) : null,
           observaciones: d.observaciones ?? null,
@@ -159,31 +155,28 @@ export async function editarExpediente(
   formData: FormData,
 ): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("expedientes:editar");
     const resultado = esquemaEditarExpediente.safeParse(desdeFormData(formData));
     if (!resultado.success) return erroresDeValidacion(resultado.error);
     const d = resultado.data;
     const codigo = construirCodigoExpediente(d);
 
     await prisma.$transaction(async (tx) => {
-      const actual = await tx.expediente.findFirst({ where: { id, deletedAt: null } });
-      if (!actual) throw new ErrorDeNegocio("El expediente ya no existe o fue eliminado.");
+      // Responsable, colaborador o Admin; la lectura no edita.
+      const { usuario, acceso } = await autorizarEnExpediente(id, "editar", tx);
+      const { permisos } = acceso;
+      const actual = await tx.expediente.findUniqueOrThrow({ where: { id } });
 
       // Permisos por campo, verificados en el servidor (no basta con deshabilitar el control).
-      if (
-        !tienePermiso(usuario.rol, "expedientes:cambiarEstado") &&
-        (d.estado !== actual.estado || d.etapaId !== actual.etapaId)
-      ) {
+      if (!permisos.cambiarEstado && (d.estado !== actual.estado || d.etapaId !== actual.etapaId)) {
         throw new ErrorDeAutorizacion("SIN_PERMISO");
       }
-      if (
-        !tienePermiso(usuario.rol, "pagos:editar") &&
-        Number(d.honorariosPactados) !== Number(actual.honorariosPactados)
-      ) {
+      if (!permisos.reasignar && d.abogadoResponsableId !== actual.abogadoResponsableId) {
         throw new ErrorDeAutorizacion("SIN_PERMISO");
       }
+      // Quien no gestiona pagos ni siquiera recibe el monto en el formulario: se conserva.
+      const honorariosPactados = permisos.gestionarPagos ? d.honorariosPactados : actual.honorariosPactados;
 
-      const cliente = await validarReferencias(tx, d, actual);
+      const cliente = await validarReferencias(tx, usuario, d, actual);
       if (codigo !== actual.codigo) await verificarCodigoLibre(tx, codigo, id);
 
       const actualizado = await tx.expediente.update({
@@ -197,7 +190,7 @@ export async function editarExpediente(
           materia: d.materia,
           sumilla: d.sumilla ?? null,
           estado: d.estado,
-          honorariosPactados: d.honorariosPactados,
+          honorariosPactados,
           fechaInicio: fechaDesdeInput(d.fechaInicio),
           fechaConclusion: d.fechaConclusion ? fechaDesdeInput(d.fechaConclusion) : null,
           observaciones: d.observaciones ?? null,
@@ -207,6 +200,12 @@ export async function editarExpediente(
           etapaId: d.etapaId,
         },
       });
+
+      // Reasignación: el nuevo responsable ya no necesita su acceso compartido.
+      // El anterior pierde el acceso, salvo que el Admin lo agregue al equipo.
+      if (actual.abogadoResponsableId !== actualizado.abogadoResponsableId) {
+        await tx.accesoExpediente.deleteMany({ where: { expedienteId: id, usuarioId: actualizado.abogadoResponsableId } });
+      }
 
       // Si cambió el cliente, la parte que representa al estudio se actualiza con sus datos.
       if (actual.clienteId !== cliente.id) {
@@ -240,11 +239,9 @@ export async function editarExpediente(
 
 export async function eliminarExpediente(id: string): Promise<EstadoFormulario> {
   try {
-    const usuario = await autorizar("expedientes:eliminar");
-
     const codigo = await prisma.$transaction(async (tx) => {
-      const actual = await tx.expediente.findFirst({ where: { id, deletedAt: null } });
-      if (!actual) throw new ErrorDeNegocio("El expediente ya no existe o fue eliminado.");
+      const { usuario } = await autorizarEnExpediente(id, "eliminar", tx); // solo Admin
+      const actual = await tx.expediente.findUniqueOrThrow({ where: { id } });
 
       const ahora = new Date();
       const vivos = { expedienteId: id, deletedAt: null };

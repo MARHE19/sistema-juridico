@@ -40,12 +40,16 @@ export function FormularioPago({
   clientes,
   expedientes,
   expedienteFijo,
+  permitirSinExpediente = false,
   alCerrar,
 }: {
   pago?: PagoEditable;
   clientes: ClienteSeleccion[];
+  /** Expedientes donde puede registrar pagos (responsable o Admin). */
   expedientes: ExpedienteSeleccion[];
   expedienteFijo?: ExpedienteSeleccion;
+  /** Pagos sin expediente: solo el Admin. */
+  permitirSinExpediente?: boolean;
   alCerrar: () => void;
 }) {
   const { enviar, pendiente, errorServidor } = useAccionFormulario(pago ? editarPago.bind(null, pago.id) : crearPago, alCerrar);
@@ -66,6 +70,8 @@ export function FormularioPago({
   const [clienteId, metodo] = useWatch({ control, name: ["clienteId", "metodo"] });
 
   const delCliente = expedientes.filter((e) => e.clienteId === clienteId);
+  // Sin pagos sueltos, solo se ofrecen clientes con algún expediente disponible.
+  const clientesElegibles = permitirSinExpediente ? clientes : clientes.filter((c) => expedientes.some((e) => e.clienteId === c.id));
 
   return (
     <DialogoFormulario
@@ -82,21 +88,21 @@ export function FormularioPago({
           <SelectControlado
             control={control}
             nombre="clienteId"
-            opciones={clientes.map((c) => ({ valor: c.id, etiqueta: c.nombre, detalle: `${c.tipoDocumento} ${c.numeroDocumento}` }))}
+            opciones={clientesElegibles.map((c) => ({ valor: c.id, etiqueta: c.nombre, detalle: `${c.tipoDocumento} ${c.numeroDocumento}` }))}
             error={error("clienteId")}
             deshabilitado={Boolean(expedienteFijo)}
             alCambiar={() => setValue("expedienteId", "")}
           />
         </Campo>
-        <Campo id="expedienteId" etiqueta="Expediente" opcional error={error("expedienteId")} className="sm:col-span-2">
+        <Campo id="expedienteId" etiqueta="Expediente" opcional={permitirSinExpediente} error={error("expedienteId")} className="sm:col-span-2">
           <SelectControlado
             control={control}
             nombre="expedienteId"
             opciones={[
-              { valor: "", etiqueta: SIN_EXPEDIENTE },
+              ...(permitirSinExpediente ? [{ valor: "", etiqueta: SIN_EXPEDIENTE }] : []),
               ...delCliente.map((e) => ({ valor: e.id, etiqueta: e.codigo })),
             ]}
-            placeholder={clienteId ? SIN_EXPEDIENTE : "Elige primero el cliente"}
+            placeholder={!clienteId ? "Elige primero el cliente" : permitirSinExpediente ? SIN_EXPEDIENTE : "Elige el expediente"}
             error={error("expedienteId")}
             deshabilitado={Boolean(expedienteFijo) || !clienteId}
           />
@@ -134,11 +140,13 @@ export function BotonRegistrarPago({
   clientes,
   expedientes,
   expedienteFijo,
+  permitirSinExpediente = false,
   variante = "default",
 }: {
   clientes: ClienteSeleccion[];
   expedientes: ExpedienteSeleccion[];
   expedienteFijo?: ExpedienteSeleccion;
+  permitirSinExpediente?: boolean;
   variante?: "default" | "outline";
 }) {
   const [abierto, setAbierto] = useState(false);
@@ -148,7 +156,13 @@ export function BotonRegistrarPago({
         <Plus aria-hidden /> Registrar pago
       </Button>
       {abierto && (
-        <FormularioPago clientes={clientes} expedientes={expedientes} expedienteFijo={expedienteFijo} alCerrar={() => setAbierto(false)} />
+        <FormularioPago
+          clientes={clientes}
+          expedientes={expedientes}
+          expedienteFijo={expedienteFijo}
+          permitirSinExpediente={permitirSinExpediente}
+          alCerrar={() => setAbierto(false)}
+        />
       )}
     </>
   );

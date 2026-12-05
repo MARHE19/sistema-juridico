@@ -20,19 +20,17 @@ export type FilaDocumentoUI = DocumentoEditable & {
   createdAt: Date;
   expediente: { id: string; codigo: string; cliente: { nombre: string } };
   subidoPor: { nombre: string };
+  /** Permisos de ESTE usuario en esta fila (según su relación con el expediente). */
+  permisos: { editar: boolean; eliminar: boolean };
 };
 
 const tamano = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 export function TablaDocumentos({
   filas,
-  puedeEditar,
-  puedeEliminar,
   hayFiltros,
 }: {
   filas: FilaDocumentoUI[];
-  puedeEditar: boolean;
-  puedeEliminar: boolean;
   hayFiltros: boolean;
 }) {
   const [editando, setEditando] = useState<DocumentoEditable | null>(null);
@@ -89,12 +87,12 @@ export function TablaDocumentos({
                   >
                     <Download className="size-4" aria-hidden />
                   </a>
-                  {puedeEditar && (
+                  {d.permisos.editar && (
                     <Button variant="ghost" size="icon" aria-label={`Editar ${d.nombreOriginal}`} onClick={() => setEditando(d)}>
                       <Pencil aria-hidden />
                     </Button>
                   )}
-                  {puedeEliminar && (
+                  {d.permisos.eliminar && (
                     <ConfirmarAccion
                       disparador={
                         <Button variant="ghost" size="icon" className="text-destructive" aria-label={`Eliminar ${d.nombreOriginal}`}>

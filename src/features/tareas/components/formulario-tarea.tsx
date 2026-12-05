@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ListPlus } from "lucide-react";
 import { useState } from "react";
-import { useForm, type Resolver } from "react-hook-form";
+import { useForm, useWatch, type Resolver } from "react-hook-form";
 
 import { aria, Campo } from "@/components/formulario/campo";
 import { DialogoFormulario } from "@/components/formulario/dialogo-formulario";
@@ -39,12 +39,15 @@ export function FormularioTarea({
   usuarios,
   expedientes,
   usuarioActual,
+  conAcceso,
   alCerrar,
 }: {
   tarea?: TareaEditable;
   usuarios: UsuarioSeleccion[];
   expedientes: ExpedienteSeleccion[];
   usuarioActual: string;
+  /** Para cada expediente, quiénes tienen acceso: solo a ellos se les asigna. */
+  conAcceso: Record<string, string[]>;
   alCerrar: () => void;
 }) {
   const { enviar, pendiente, errorServidor } = useAccionFormulario(tarea ? editarTarea.bind(null, tarea.id) : crearTarea, alCerrar);
@@ -61,6 +64,10 @@ export function FormularioTarea({
     },
   });
   const error = (c: keyof Valores) => formState.errors[c]?.message ?? errorServidor(c);
+  // Con expediente, solo se ofrece a quienes tienen acceso a él (el servidor lo vuelve a verificar).
+  const expedienteElegido = useWatch({ control, name: "expedienteId" });
+  const permitidos = expedienteElegido ? conAcceso[expedienteElegido] : undefined;
+  const asignables = permitidos ? usuarios.filter((u) => permitidos.includes(u.id)) : usuarios;
 
   return (
     <DialogoFormulario
@@ -82,7 +89,7 @@ export function FormularioTarea({
           <SelectControlado
             control={control}
             nombre="asignadoAId"
-            opciones={usuarios.map((u) => ({ valor: u.id, etiqueta: u.nombre, detalle: NOMBRES_ROL[u.rol] }))}
+            opciones={asignables.map((u) => ({ valor: u.id, etiqueta: u.nombre, detalle: NOMBRES_ROL[u.rol] }))}
             error={error("asignadoAId")}
           />
         </Campo>
@@ -109,7 +116,12 @@ export function FormularioTarea({
   );
 }
 
-export function BotonNuevaTarea(props: { usuarios: UsuarioSeleccion[]; expedientes: ExpedienteSeleccion[]; usuarioActual: string }) {
+export function BotonNuevaTarea(props: {
+  usuarios: UsuarioSeleccion[];
+  expedientes: ExpedienteSeleccion[];
+  usuarioActual: string;
+  conAcceso: Record<string, string[]>;
+}) {
   const [abierto, setAbierto] = useState(false);
   return (
     <>

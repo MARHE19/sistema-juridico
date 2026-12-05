@@ -4,12 +4,11 @@ import { EncabezadoPagina } from "@/components/encabezado-pagina";
 import { FiltrosUrl } from "@/components/tabla/filtros-url";
 import { Paginacion } from "@/components/tabla/paginacion";
 import { Card, CardContent } from "@/components/ui/card";
-import { expedientesParaSeleccion, usuariosActivos } from "@/features/catalogos/consultas";
+import { expedientesParaSeleccion, usuariosParaTareas } from "@/features/catalogos/consultas";
 import { BotonNuevaTarea } from "@/features/tareas/components/formulario-tarea";
 import { TablaTareas } from "@/features/tareas/components/tabla-tareas";
 import { leerFiltrosTareas, listarTareas } from "@/features/tareas/consultas";
 import { ESTADOS_TAREA, opciones, PRIORIDADES_TAREA } from "@/lib/etiquetas";
-import { tienePermiso } from "@/lib/permisos";
 import { requerirPermiso } from "@/lib/sesion";
 
 export const metadata: Metadata = { title: "Tareas" };
@@ -17,18 +16,17 @@ export const metadata: Metadata = { title: "Tareas" };
 export default async function PaginaTareas({ searchParams }: PageProps<"/tareas">) {
   const usuario = await requerirPermiso("tareas:ver");
   const filtros = leerFiltrosTareas(await searchParams);
-  const [resultado, usuarios, expedientes] = await Promise.all([listarTareas(filtros), usuariosActivos(), expedientesParaSeleccion()]);
+  // Expedientes donde puede crear tareas (responsable, colaborador o Admin) y,
+  // para cada uno, quiénes pueden recibirlas.
+  const [resultado, expedientes] = await Promise.all([listarTareas(filtros), expedientesParaSeleccion("crearTareas")]);
+  const { usuarios, conAcceso } = await usuariosParaTareas(expedientes.map((e) => e.id));
 
   return (
     <>
       <EncabezadoPagina
         titulo="Tareas"
-        descripcion="Pendientes del equipo con fecha límite. Quien tiene una tarea asignada puede actualizar su estado."
-        acciones={
-          tienePermiso(usuario.rol, "tareas:crear") && (
-            <BotonNuevaTarea usuarios={usuarios} expedientes={expedientes} usuarioActual={usuario.id} />
-          )
-        }
+        descripcion="Tareas de tus expedientes y las que creaste o te asignaron. Quien tiene una tarea asignada puede actualizar su avance."
+        acciones={<BotonNuevaTarea usuarios={usuarios} expedientes={expedientes} usuarioActual={usuario.id} conAcceso={conAcceso} />}
       />
       <Card>
         <CardContent className="flex flex-col gap-5">
@@ -53,8 +51,7 @@ export default async function PaginaTareas({ searchParams }: PageProps<"/tareas"
             usuarios={usuarios}
             expedientes={expedientes}
             usuarioActual={usuario.id}
-            puedeEditar={tienePermiso(usuario.rol, "tareas:editar")}
-            puedeEliminar={tienePermiso(usuario.rol, "tareas:eliminar")}
+            conAcceso={conAcceso}
             hayFiltros={Boolean(filtros.q || filtros.estado || filtros.prioridad || filtros.alcance !== "todas")}
           />
           <Paginacion

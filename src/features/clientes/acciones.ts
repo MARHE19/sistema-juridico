@@ -4,16 +4,22 @@ import { revalidatePath } from "next/cache";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { ErrorDeNegocio, erroresDeValidacion, respuestaDeError } from "@/lib/acciones";
+import { clientesEditables, clientesVisibles, noEncontrado } from "@/lib/acceso";
 import { diferencias, instantanea, registrarAuditoria } from "@/lib/auditoria";
 import { prisma } from "@/lib/db";
 import type { EstadoFormulario } from "@/lib/errores";
-import { autorizar } from "@/lib/sesion";
+import { autorizar, type UsuarioActual } from "@/lib/sesion";
 import { desdeFormData } from "@/lib/validacion";
 
 import { esquemaCliente } from "./esquemas";
 
+/**
+ * El documento de identidad es único. El mensaje solo nombra al cliente
+ * existente si el usuario puede verlo; si no, no revela de quién se trata.
+ */
 async function verificarDocumentoLibre(
   tx: Prisma.TransactionClient,
+  usuario: UsuarioActual,
   tipoDocumento: Prisma.ClienteCreateInput["tipoDocumento"],
   numeroDocumento: string,
   excepto?: string,
@@ -22,14 +28,19 @@ async function verificarDocumentoLibre(
     where: { tipoDocumento_numeroDocumento: { tipoDocumento, numeroDocumento } },
     select: { id: true, nombre: true, deletedAt: true },
   });
-  if (existente && existente.id !== excepto) {
-    throw new ErrorDeNegocio(
-      existente.deletedAt
-        ? `Ese documento pertenece a un cliente eliminado (${existente.nombre}). Pide al administrador que lo restaure.`
-        : `Ya existe un cliente con ese documento: ${existente.nombre}.`,
-      "numeroDocumento",
-    );
-  }
+  if (!existente || existente.id === excepto) return;
+  const visible = (await tx.cliente.count({ where: { AND: [{ id: existente.id }, clientesVisibles(usuario)] } })) > 0;
+  const esAdmin = usuario.rol === "ADMIN";
+  throw new ErrorDeNegocio(
+    existente.deletedAt
+      ? esAdmin
+        ? `Ese documento pertenece a un cliente eliminado (${existente.nombre}). Restáuralo desde la papelera.`
+        : "Ese documento pertenece a un cliente eliminado. Pide al administrador que lo restaure."
+      : visible
+        ? `Ya existe un cliente con ese documento: ${existente.nombre}.`
+        : "Ya existe un cliente con ese documento. Pide al administrador que te comparta su expediente o te asigne el caso.",
+    "numeroDocumento",
+  );
 }
 
 export async function crearCliente(_p: EstadoFormulario, fd: FormData): Promise<EstadoFormulario> {
@@ -39,7 +50,7 @@ export async function crearCliente(_p: EstadoFormulario, fd: FormData): Promise<
     if (!r.success) return erroresDeValidacion(r.error);
 
     const id = await prisma.$transaction(async (tx) => {
-      await verificarDocumentoLibre(tx, r.data.tipoDocumento, r.data.numeroDocumento);
+      await verificarDocumentoLibre(tx, usuario, r.data.tipoDocumento, r.data.numeroDocumento);
       const cliente = await tx.cliente.create({
         data: {
           tipoDocumento: r.data.tipoDocumento,
@@ -71,9 +82,11 @@ export async function editarCliente(id: string, _p: EstadoFormulario, fd: FormDa
     if (!r.success) return erroresDeValidacion(r.error);
 
     await prisma.$transaction(async (tx) => {
-      const actual = await tx.cliente.findFirst({ where: { id, deletedAt: null } });
-      if (!actual) throw new ErrorDeNegocio("El cliente ya no existe o fue eliminado.");
-      await verificarDocumentoLibre(tx, r.data.tipoDocumento, r.data.numeroDocumento, id);
+      // Admin: todos; Abogado: los que ve (sin expedientes o con alguno suyo); Asistente: ninguno.
+      const editables = clientesEditables(usuario);
+      const actual = editables && (await tx.cliente.findFirst({ where: { AND: [{ id }, editables] } }));
+      if (!actual) throw noEncontrado();
+      await verificarDocumentoLibre(tx, usuario, r.data.tipoDocumento, r.data.numeroDocumento, id);
 
       const actualizado = await tx.cliente.update({
         where: { id },

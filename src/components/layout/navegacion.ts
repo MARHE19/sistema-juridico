@@ -52,7 +52,7 @@ export const NAVEGACION: GrupoNavegacion[] = [
     titulo: "Administración",
     items: [
       { titulo: "Usuarios", href: "/usuarios", icono: ShieldCheck, permiso: "usuarios:gestionar" },
-      { titulo: "Configuración", href: "/configuracion", icono: Settings, permiso: "dashboard:ver" },
+      { titulo: "Configuración", href: "/configuracion", icono: Settings, permiso: "cuenta:cambiarContrasena" },
     ],
   },
 ];

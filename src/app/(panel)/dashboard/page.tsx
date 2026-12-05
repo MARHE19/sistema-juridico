@@ -26,11 +26,14 @@ const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "o
 export default async function PaginaDashboard() {
   const usuario = await requerirPermiso("dashboard:ver");
   const p = (permiso: Parameters<typeof tienePermiso>[1]) => tienePermiso(usuario.rol, permiso);
-  const [d, expedientes, clientes] = await Promise.all([
+  // Atajos solo con los expedientes donde puede usarlos.
+  const [d, paraAudiencias, paraPagos, clientes] = await Promise.all([
     obtenerDashboard(),
-    p("audiencias:crear") || p("pagos:crear") ? expedientesParaSeleccion() : Promise.resolve([]),
-    p("pagos:crear") ? clientesParaSeleccion() : Promise.resolve([]),
+    expedientesParaSeleccion("editarContenido"),
+    p("pagos:gestionar") ? expedientesParaSeleccion("gestionarPagos") : Promise.resolve([]),
+    p("pagos:gestionar") ? clientesParaSeleccion() : Promise.resolve([]),
   ]);
+  const sinExpediente = p("pagos:sinExpediente");
   const { kpis } = d;
   const hoy = hoyEnLima();
   const inminentes = d.proximas.filter((a) => diasDesdeHoy(a.fechaHora) <= 2);
@@ -48,8 +51,10 @@ export default async function PaginaDashboard() {
                 <Plus aria-hidden /> Nuevo expediente
               </Link>
             )}
-            {p("audiencias:crear") && <BotonProgramarAudiencia expedientes={expedientes} variante="outline" />}
-            {p("pagos:crear") && <BotonRegistrarPago clientes={clientes} expedientes={expedientes} variante="outline" />}
+            {paraAudiencias.length > 0 && <BotonProgramarAudiencia expedientes={paraAudiencias} variante="outline" />}
+            {(sinExpediente || paraPagos.length > 0) && (
+              <BotonRegistrarPago clientes={clientes} expedientes={paraPagos} permitirSinExpediente={sinExpediente} variante="outline" />
+            )}
           </>
         }
       />
@@ -72,7 +77,7 @@ export default async function PaginaDashboard() {
         </section>
       )}
 
-      <section aria-label="Indicadores" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Indicadores" className={cn("grid gap-4 sm:grid-cols-2", d.verIngresos ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
         <TarjetaKpi etiqueta="Expedientes activos" valor={kpis.activos} icono={FolderOpen} nota={`${kpis.totalExpedientes} registrados en total`} />
         <TarjetaKpi etiqueta="Audiencias en 7 días" valor={kpis.audiencias7} icono={CalendarClock} nota="Programadas desde hoy" />
         <TarjetaKpi
@@ -82,12 +87,14 @@ export default async function PaginaDashboard() {
           destacado={kpis.tareasVencidas > 0 ? "peligro" : undefined}
           nota={`${kpis.tareasMias} asignadas a ti${kpis.tareasVencidas ? ` · ${kpis.tareasVencidas} vencidas` : ""}`}
         />
-        <TarjetaKpi
-          etiqueta={`Ingresos de ${kpis.nombreMes}`}
-          valor={soles(kpis.ingresosMes)}
-          icono={Wallet}
-          nota={variacion === null ? "Sin ingresos el mes anterior" : `${variacion >= 0 ? "+" : ""}${variacion}% respecto al mes anterior`}
-        />
+        {d.verIngresos && (
+          <TarjetaKpi
+            etiqueta={`Ingresos de ${kpis.nombreMes}`}
+            valor={soles(kpis.ingresosMes)}
+            icono={Wallet}
+            nota={variacion === null ? "Sin ingresos el mes anterior" : `${variacion >= 0 ? "+" : ""}${variacion}% respecto al mes anterior`}
+          />
+        )}
       </section>
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -149,15 +156,17 @@ export default async function PaginaDashboard() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Ingresos por mes</CardTitle>
-            <span className="text-sm text-muted-foreground">Últimos 6 meses</span>
-          </CardHeader>
-          <CardContent>
-            <GraficoColumnas datos={d.ingresosPorMes} formato="soles" columnas={["Mes", "Ingresos"]} />
-          </CardContent>
-        </Card>
+        {d.verIngresos && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle>Ingresos por mes</CardTitle>
+              <span className="text-sm text-muted-foreground">Últimos 6 meses</span>
+            </CardHeader>
+            <CardContent>
+              <GraficoColumnas datos={d.ingresosPorMes} formato="soles" columnas={["Mes", "Ingresos"]} />
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">

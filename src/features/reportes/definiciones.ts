@@ -4,7 +4,16 @@ import { z } from "zod";
 
 import { Especialidad, EstadoExpediente } from "@/generated/prisma/enums";
 import { NOMBRES_ESPECIALIDAD } from "@/features/expedientes/codigo";
+import {
+  accesoAExpediente,
+  audienciasVisibles,
+  expedientesConPagos,
+  expedientesVisibles,
+  pagosVisibles,
+  tareasVisibles,
+} from "@/lib/acceso";
 import { prisma } from "@/lib/db";
+import { ErrorDeAutorizacion } from "@/lib/errores";
 import {
   CONCEPTOS_PAGO,
   ESTADOS_AUDIENCIA,
@@ -19,11 +28,20 @@ import {
 import { fechaDesdeInput, fechaDia, fechaHora, fechaHoraDesdeInputs, soles } from "@/lib/formato";
 import type { Reporte } from "@/lib/exportar/tipos";
 import type { Permiso } from "@/lib/permisos";
+import type { UsuarioActual } from "@/lib/sesion";
 
 /**
  * Definición de cada reporte: qué filtros acepta (validados con Zod), qué
- * permiso exige además de "reportes:ver" y cómo arma sus filas.
+ * permiso exige además de "reportes:ver" y cómo arma sus filas. Cada reporte
+ * recibe al usuario y se limita a lo que él puede ver: sus expedientes
+ * visibles y, para montos, los expedientes cuyos pagos puede ver.
  */
+
+/** Ids de los expedientes cuyos pagos y honorarios puede ver el usuario. */
+async function idsConPagos(u: UsuarioActual): Promise<Set<string>> {
+  const filas = await prisma.expediente.findMany({ where: expedientesConPagos(u), select: { id: true } });
+  return new Set(filas.map((f) => f.id));
+}
 
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined);
 const id = z.string().regex(/^[a-z0-9]{20,32}$/, { error: "Expediente no válido." });
@@ -37,9 +55,10 @@ export const REPORTES = {
       estado: z.enum(EstadoExpediente).optional().catch(undefined),
       especialidad: z.enum(Especialidad).optional().catch(undefined),
     }),
-    async generar(f: { estado?: EstadoExpediente; especialidad?: Especialidad }): Promise<Reporte> {
+    async generar(f: { estado?: EstadoExpediente; especialidad?: Especialidad }, u: UsuarioActual): Promise<Reporte> {
+      const conPagos = await idsConPagos(u);
       const filas = await prisma.expediente.findMany({
-        where: { ...vigente, estado: f.estado, especialidad: f.especialidad },
+        where: { AND: [expedientesVisibles(u)], estado: f.estado, especialidad: f.especialidad },
         orderBy: [{ anio: "desc" }, { numero: "desc" }],
         include: { cliente: true, juzgado: true, abogadoResponsable: true, etapa: true },
       });
@@ -54,9 +73,13 @@ export const REPORTES = {
         ],
         filas: filas.map((e) => [
           e.codigo, e.cliente.nombre, NOMBRES_ESPECIALIDAD[e.especialidad], e.materia, e.juzgado.nombre, e.abogadoResponsable.nombre,
-          e.etapa.nombre, ESTADOS_EXPEDIENTE[e.estado].etiqueta, e.fechaInicio, Number(e.honorariosPactados),
+          // Honorarios solo de los expedientes cuyos pagos puede ver ("—" en los demás).
+          e.etapa.nombre, ESTADOS_EXPEDIENTE[e.estado].etiqueta, e.fechaInicio, conPagos.has(e.id) ? Number(e.honorariosPactados) : null,
         ]),
-        totales: [`${filas.length} expedientes`, null, null, null, null, null, null, null, null, filas.reduce((s, e) => s + Number(e.honorariosPactados), 0)],
+        totales: [
+          `${filas.length} expedientes`, null, null, null, null, null, null, null, null,
+          filas.reduce((s, e) => s + (conPagos.has(e.id) ? Number(e.honorariosPactados) : 0), 0),
+        ],
       };
     },
   },
@@ -64,11 +87,10 @@ export const REPORTES = {
   audiencias: {
     permiso: "audiencias:ver",
     filtros: z.object({ desde: fecha, hasta: fecha }),
-    async generar(f: { desde?: string; hasta?: string }): Promise<Reporte> {
+    async generar(f: { desde?: string; hasta?: string }, u: UsuarioActual): Promise<Reporte> {
       const filas = await prisma.audiencia.findMany({
         where: {
-          ...vigente,
-          expediente: vigente,
+          AND: [audienciasVisibles(u)],
           fechaHora: {
             ...(f.desde && { gte: fechaHoraDesdeInputs(f.desde, "00:00") }),
             ...(f.hasta && { lte: fechaHoraDesdeInputs(f.hasta, "23:59") }),
@@ -96,10 +118,10 @@ export const REPORTES = {
   pagos: {
     permiso: "pagos:ver",
     filtros: z.object({ desde: fecha, hasta: fecha }),
-    async generar(f: { desde?: string; hasta?: string }): Promise<Reporte> {
+    async generar(f: { desde?: string; hasta?: string }, u: UsuarioActual): Promise<Reporte> {
       const filas = await prisma.pago.findMany({
         where: {
-          ...vigente,
+          AND: [pagosVisibles(u)],
           fecha: { ...(f.desde && { gte: fechaDesdeInput(f.desde) }), ...(f.hasta && { lte: fechaDesdeInput(f.hasta) }) },
         },
         orderBy: { fecha: "asc" },
@@ -125,10 +147,10 @@ export const REPORTES = {
   saldos: {
     permiso: "pagos:ver",
     filtros: z.object({}),
-    async generar(): Promise<Reporte> {
+    async generar(_f: Record<string, never>, u: UsuarioActual): Promise<Reporte> {
       const [expedientes, pagos] = await Promise.all([
-        prisma.expediente.findMany({ where: vigente, include: { cliente: true, abogadoResponsable: true }, orderBy: [{ anio: "desc" }, { numero: "desc" }] }),
-        prisma.pago.groupBy({ by: ["expedienteId"], where: { ...vigente, concepto: "HONORARIOS" }, _sum: { monto: true } }),
+        prisma.expediente.findMany({ where: expedientesConPagos(u), include: { cliente: true, abogadoResponsable: true }, orderBy: [{ anio: "desc" }, { numero: "desc" }] }),
+        prisma.pago.groupBy({ by: ["expedienteId"], where: { AND: [pagosVisibles(u), { concepto: "HONORARIOS" }] }, _sum: { monto: true } }),
       ]);
       const pagado = new Map(pagos.map((p) => [p.expedienteId, Number(p._sum.monto ?? 0)]));
       const filas = expedientes
@@ -151,9 +173,9 @@ export const REPORTES = {
   tareas: {
     permiso: "tareas:ver",
     filtros: z.object({}),
-    async generar(): Promise<Reporte> {
+    async generar(_f: Record<string, never>, u: UsuarioActual): Promise<Reporte> {
       const filas = await prisma.tarea.findMany({
-        where: { ...vigente, estado: { in: ["PENDIENTE", "EN_PROGRESO"] }, OR: [{ expedienteId: null }, { expediente: vigente }] },
+        where: { AND: [tareasVisibles(u)], estado: { in: ["PENDIENTE", "EN_PROGRESO"] } },
         orderBy: [{ fechaLimite: "asc" }, { prioridad: "desc" }],
         include: { asignadoA: true, expediente: true },
       });
@@ -175,12 +197,14 @@ export const REPORTES = {
   "estado-cuenta": {
     permiso: "pagos:ver",
     filtros: z.object({ expediente: id }),
-    async generar(f: { expediente: string }): Promise<Reporte | null> {
-      const e = await prisma.expediente.findFirst({
-        where: { id: f.expediente, ...vigente },
+    async generar(f: { expediente: string }, u: UsuarioActual): Promise<Reporte | null> {
+      const acceso = await accesoAExpediente(u, f.expediente);
+      if (!acceso) return null; // sin acceso: 404, como si no existiera
+      if (!acceso.permisos.verPagos) throw new ErrorDeAutorizacion("SIN_PERMISO");
+      const e = await prisma.expediente.findUniqueOrThrow({
+        where: { id: f.expediente },
         include: { cliente: true, pagos: { where: vigente, orderBy: { fecha: "asc" } } },
       });
-      if (!e) return null;
       const honorarios = e.pagos.filter((p) => p.concepto === "HONORARIOS").reduce((s, p) => s + Number(p.monto), 0);
       const pactado = Number(e.honorariosPactados);
       return {
@@ -209,7 +233,9 @@ export const REPORTES = {
   ficha: {
     permiso: "expedientes:ver",
     filtros: z.object({ expediente: id }),
-    async generar(f: { expediente: string }): Promise<Reporte | null> {
+    async generar(f: { expediente: string }, u: UsuarioActual): Promise<Reporte | null> {
+      const acceso = await accesoAExpediente(u, f.expediente);
+      if (!acceso) return null; // sin acceso: 404, como si no existiera
       const e = await prisma.expediente.findFirst({
         where: { id: f.expediente, ...vigente },
         include: {
@@ -230,7 +256,8 @@ export const REPORTES = {
               ["Código", e.codigo], ["Especialidad", NOMBRES_ESPECIALIDAD[e.especialidad]], ["Materia", e.materia],
               ["Sumilla", e.sumilla ?? "—"], ["Estado", ESTADOS_EXPEDIENTE[e.estado].etiqueta], ["Etapa procesal", e.etapa.nombre],
               ["Juzgado", `${e.juzgado.nombre} (${e.juzgado.distritoJudicial})`], ["Abogado responsable", e.abogadoResponsable.nombre],
-              ["Fecha de inicio", fechaDia(e.fechaInicio)], ["Honorarios pactados", soles(Number(e.honorariosPactados))],
+              ["Fecha de inicio", fechaDia(e.fechaInicio)],
+              ...(acceso.permisos.verPagos ? [["Honorarios pactados", soles(Number(e.honorariosPactados))] as [string, string]] : []),
             ],
           },
           {
@@ -252,7 +279,7 @@ export const REPORTES = {
       };
     },
   },
-} satisfies Record<string, { permiso: Permiso; filtros: z.ZodType; generar: (f: never) => Promise<Reporte | null> }>;
+} satisfies Record<string, { permiso: Permiso; filtros: z.ZodType; generar: (f: never, u: UsuarioActual) => Promise<Reporte | null> }>;
 
 export type TipoReporte = keyof typeof REPORTES;
 /** Reportes que solo tienen sentido en PDF. */

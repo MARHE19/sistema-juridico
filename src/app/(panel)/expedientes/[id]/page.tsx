@@ -60,7 +60,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
   };
   const barraAccion = (contenido: React.ReactNode) => <div className="mb-3 flex justify-end">{contenido}</div>;
 
-  const { pactado, pagado, saldo } = e.honorarios;
+  const { pactado, pagado, saldo } = e.honorarios ?? { pactado: 0, pagado: 0, saldo: 0 };
   const avance = pactado > 0 ? Math.min(100, Math.round((pagado / pactado) * 100)) : 0;
 
   return (
@@ -123,6 +123,8 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
             </CardContent>
           </Card>
 
+          {/* Honorarios y pagos: solo con permiso para verlos (responsable, Admin o "Ver pagos"). */}
+          {e.honorarios && (
           <Card>
             <CardHeader>
               <CardTitle>Honorarios</CardTitle>
@@ -143,6 +145,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
               </div>
             </CardContent>
           </Card>
+          )}
         </div>
       </div>
 
@@ -155,7 +158,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
                 <TabsTrigger value="audiencias">Audiencias ({e.audiencias.length})</TabsTrigger>
                 <TabsTrigger value="resoluciones">Resoluciones ({e.resoluciones.length})</TabsTrigger>
                 <TabsTrigger value="documentos">Documentos ({e.documentos.length})</TabsTrigger>
-                <TabsTrigger value="pagos">Pagos ({e.pagos.length})</TabsTrigger>
+                {e.permisos.verPagos && <TabsTrigger value="pagos">Pagos ({e.pagos.length})</TabsTrigger>}
                 {e.permisos.verHistorial && <TabsTrigger value="historial">Historial</TabsTrigger>}
               </TabsList>
             </div>
@@ -164,8 +167,8 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
               <SeccionPartes
                 expedienteId={e.id}
                 partes={e.partes}
-                puedeEditar={e.permisos.editar}
-                puedeEliminar={e.permisos.eliminarDetalle}
+                puedeEditar={e.permisos.editarContenido}
+                puedeEliminar={e.permisos.eliminarContenido}
               />
             </TabsContent>
 
@@ -212,13 +215,13 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
               <SeccionResoluciones
                 expedienteId={e.id}
                 resoluciones={e.resoluciones}
-                puedeEditar={e.permisos.editar}
-                puedeEliminar={e.permisos.eliminarDetalle}
+                puedeEditar={e.permisos.editarContenido}
+                puedeEliminar={e.permisos.eliminarContenido}
               />
             </TabsContent>
 
             <TabsContent value="documentos" className="pt-3">
-              {e.permisos.subirDocumento &&
+              {e.permisos.editarContenido &&
                 barraAccion(
                   <BotonSubirDocumento expedientes={[esteExpediente]} expedienteFijo={e.id} maximoMb={maximoMb} variante="outline" />,
                 )}
@@ -262,13 +265,15 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
               )}
             </TabsContent>
 
+            {e.permisos.verPagos && (
             <TabsContent value="pagos" className="pt-3">
-              {e.permisos.registrarPago &&
+              {e.permisos.gestionarPagos &&
                 barraAccion(
                   <BotonRegistrarPago
                     clientes={[{ id: e.cliente.id, nombre: e.cliente.nombre, tipoDocumento: e.cliente.tipoDocumento, numeroDocumento: e.cliente.numeroDocumento }]}
                     expedientes={[esteExpediente]}
                     expedienteFijo={esteExpediente}
+                    permitirSinExpediente={false}
                     variante="outline"
                   />,
                 )}
@@ -301,6 +306,7 @@ export default async function PaginaExpediente({ params }: PageProps<"/expedient
                 </div>
               )}
             </TabsContent>
+            )}
 
             {e.permisos.verHistorial && (
               <TabsContent value="historial" className="pt-3">

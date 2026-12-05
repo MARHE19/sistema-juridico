@@ -30,7 +30,8 @@ type Props = {
   accion: (previo: EstadoFormulario, fd: FormData) => Promise<EstadoFormulario>;
   opciones: OpcionesFormularioExpediente;
   valoresIniciales: ValoresExpediente;
-  permisos: { estado: boolean; honorarios: boolean };
+  /** Qué campos puede cambiar (el servidor lo vuelve a verificar). */
+  permisos: { estado: boolean; honorarios: boolean; responsable: boolean };
   urlCancelar: string;
 };
 
@@ -165,7 +166,7 @@ export function FormularioExpediente({ modo, accion, opciones: catalogo, valores
             id="etapaId"
             etiqueta="Etapa procesal"
             error={error("etapaId")}
-            ayuda={!permisos.estado ? (modo === "crear" ? "Se asigna la etapa inicial automáticamente." : "Solo un abogado puede cambiarla.") : undefined}
+            ayuda={!permisos.estado ? "Solo el responsable, un abogado colaborador o el administrador pueden cambiarla." : undefined}
           >
             {select("etapaId", etapas.map((e) => ({ valor: e.id, etiqueta: e.nombre })), {
               deshabilitado: !permisos.estado,
@@ -176,7 +177,7 @@ export function FormularioExpediente({ modo, accion, opciones: catalogo, valores
             id="estado"
             etiqueta="Estado"
             error={error("estado")}
-            ayuda={!permisos.estado ? "Solo un abogado puede cambiar el estado." : undefined}
+            ayuda={!permisos.estado ? "Solo el responsable, un abogado colaborador o el administrador pueden cambiarlo." : undefined}
           >
             {select("estado", opciones(ESTADOS_EXPEDIENTE), { deshabilitado: !permisos.estado })}
           </Campo>
@@ -241,8 +242,21 @@ export function FormularioExpediente({ modo, accion, opciones: catalogo, valores
           <CardTitle>Responsable y honorarios</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
-          <Campo id="abogadoResponsableId" etiqueta="Abogado responsable" error={error("abogadoResponsableId")}>
-            {select("abogadoResponsableId", catalogo.abogados.map((a) => ({ valor: a.id, etiqueta: a.nombre })))}
+          <Campo
+            id="abogadoResponsableId"
+            etiqueta="Abogado responsable"
+            error={error("abogadoResponsableId")}
+            ayuda={
+              permisos.responsable
+                ? undefined
+                : modo === "crear"
+                  ? "Quien crea el expediente queda como responsable."
+                  : "Solo el administrador puede reasignarlo."
+            }
+          >
+            {select("abogadoResponsableId", catalogo.abogados.map((a) => ({ valor: a.id, etiqueta: a.nombre })), {
+              deshabilitado: !permisos.responsable,
+            })}
           </Campo>
           {permisos.honorarios ? (
             <Campo id="honorariosPactados" etiqueta="Honorarios pactados (S/)" error={error("honorariosPactados")}>
@@ -256,7 +270,7 @@ export function FormularioExpediente({ modo, accion, opciones: catalogo, valores
             </Campo>
           ) : (
             <div className="flex items-end gap-2 pb-2 text-sm text-muted-foreground">
-              <Lock className="size-4" aria-hidden /> Los honorarios los registra un abogado o el administrador.
+              <Lock className="size-4" aria-hidden /> Los honorarios los registra el abogado responsable o el administrador.
             </div>
           )}
           <Campo id="observaciones" etiqueta="Observaciones" opcional error={error("observaciones")} className="md:col-span-2">
