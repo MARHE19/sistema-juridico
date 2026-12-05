@@ -204,7 +204,24 @@ export async function editarExpediente(
       // Reasignación: el nuevo responsable ya no necesita su acceso compartido.
       // El anterior pierde el acceso, salvo que el Admin lo agregue al equipo.
       if (actual.abogadoResponsableId !== actualizado.abogadoResponsableId) {
-        await tx.accesoExpediente.deleteMany({ where: { expedienteId: id, usuarioId: actualizado.abogadoResponsableId } });
+        const previo = await tx.accesoExpediente.findUnique({
+          where: { expedienteId_usuarioId: { expedienteId: id, usuarioId: actualizado.abogadoResponsableId } },
+          include: { usuario: { select: { nombre: true } } },
+        });
+        if (previo) {
+          await tx.accesoExpediente.delete({ where: { id: previo.id } });
+          await registrarAuditoria(tx, {
+            usuarioId: usuario.id,
+            accion: "ELIMINAR",
+            entidad: "ACCESO_EXPEDIENTE",
+            entidadId: id,
+            cambios: {
+              persona: { id: previo.usuarioId, nombre: previo.usuario.nombre },
+              antes: { nivel: previo.nivel, verPagos: previo.verPagos, venceEl: previo.venceEl?.toISOString().slice(0, 10) ?? null },
+              motivo: "Pasó a ser el abogado responsable.",
+            },
+          });
+        }
       }
 
       // Si cambió el cliente, la parte que representa al estudio se actualiza con sus datos.

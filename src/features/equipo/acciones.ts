@@ -6,6 +6,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { Rol } from "@/generated/prisma/enums";
 import { ErrorDeNegocio, erroresDeValidacion, respuestaDeError } from "@/lib/acciones";
 import { autorizarEnExpediente, noEncontrado } from "@/lib/acceso";
+import { diferencias, registrarAuditoria } from "@/lib/auditoria";
 import { prisma } from "@/lib/db";
 import type { EstadoFormulario } from "@/lib/errores";
 import { fechaDesdeInput } from "@/lib/formato";
@@ -17,9 +18,20 @@ import { esquemaEdicionAcceso, esquemaNuevoAcceso } from "./esquemas";
  * Equipo de un expediente: compartirlo con abogados o asistentes.
  * Solo el responsable y el Admin ("compartir"); se verifica dentro de la
  * transacción. Los Administradores no se agregan: ya ven todo.
+ *
+ * Auditoría: cada acceso otorgado, cambiado o revocado se registra como
+ * ACCESO_EXPEDIENTE con el id del EXPEDIENTE (así aparece en su historial)
+ * y con la persona afectada dentro de `cambios`.
  */
 
 type Tx = Prisma.TransactionClient;
+
+/** Datos del acceso que se guardan en la auditoría. */
+const resumenAcceso = (a: { nivel: string; verPagos: boolean; venceEl: Date | null }) => ({
+  nivel: a.nivel,
+  verPagos: a.verPagos,
+  venceEl: a.venceEl ? a.venceEl.toISOString().slice(0, 10) : null,
+});
 
 const refrescar = (expedienteId: string) => {
   revalidatePath(`/expedientes/${expedienteId}`);
@@ -40,7 +52,7 @@ export async function agregarAcceso(expedienteId: string, _p: EstadoFormulario, 
       if (d.usuarioId === acceso.expediente.abogadoResponsableId) {
         throw new ErrorDeNegocio("Es el abogado responsable: ya tiene acceso completo.", "usuarioId");
       }
-      await tx.accesoExpediente.create({
+      const creado = await tx.accesoExpediente.create({
         data: {
           expedienteId,
           usuarioId: d.usuarioId,
@@ -49,6 +61,13 @@ export async function agregarAcceso(expedienteId: string, _p: EstadoFormulario, 
           venceEl: d.venceEl ? fechaDesdeInput(d.venceEl) : null,
           otorgadoPorId: usuario.id,
         },
+      });
+      await registrarAuditoria(tx, {
+        usuarioId: usuario.id,
+        accion: "CREAR",
+        entidad: "ACCESO_EXPEDIENTE",
+        entidadId: expedienteId,
+        cambios: { persona: { id: d.usuarioId, nombre: persona.nombre }, despues: resumenAcceso(creado) },
       });
       return persona.nombre;
     });
@@ -77,11 +96,21 @@ export async function editarAcceso(accesoId: string, _p: EstadoFormulario, fd: F
     const d = r.data;
 
     const actual = await prisma.$transaction(async (tx) => {
-      const { actual } = await accesoGestionable(tx, accesoId);
-      await tx.accesoExpediente.update({
+      const { actual, usuario } = await accesoGestionable(tx, accesoId);
+      const actualizado = await tx.accesoExpediente.update({
         where: { id: accesoId },
         data: { nivel: d.nivel, verPagos: d.verPagos, venceEl: d.venceEl ? fechaDesdeInput(d.venceEl) : null },
       });
+      const cambios = diferencias(resumenAcceso(actual), resumenAcceso(actualizado));
+      if (Object.keys(cambios.despues).length > 0) {
+        await registrarAuditoria(tx, {
+          usuarioId: usuario.id,
+          accion: "ACTUALIZAR",
+          entidad: "ACCESO_EXPEDIENTE",
+          entidadId: actual.expedienteId,
+          cambios: { persona: { id: actual.usuarioId, nombre: actual.usuario.nombre }, ...cambios },
+        });
+      }
       return actual;
     });
     refrescar(actual.expedienteId);
@@ -99,7 +128,7 @@ export async function editarAcceso(accesoId: string, _p: EstadoFormulario, fd: F
 export async function quitarAcceso(accesoId: string): Promise<EstadoFormulario> {
   try {
     const actual = await prisma.$transaction(async (tx) => {
-      const { actual } = await accesoGestionable(tx, accesoId);
+      const { actual, usuario } = await accesoGestionable(tx, accesoId);
       const abiertas = await tx.tarea.count({
         where: { expedienteId: actual.expedienteId, asignadoAId: actual.usuarioId, deletedAt: null, estado: { in: ["PENDIENTE", "EN_PROGRESO"] } },
       });
@@ -109,6 +138,13 @@ export async function quitarAcceso(accesoId: string): Promise<EstadoFormulario> 
         );
       }
       await tx.accesoExpediente.delete({ where: { id: accesoId } });
+      await registrarAuditoria(tx, {
+        usuarioId: usuario.id,
+        accion: "ELIMINAR",
+        entidad: "ACCESO_EXPEDIENTE",
+        entidadId: actual.expedienteId,
+        cambios: { persona: { id: actual.usuarioId, nombre: actual.usuario.nombre }, antes: resumenAcceso(actual) },
+      });
       return actual;
     });
     refrescar(actual.expedienteId);

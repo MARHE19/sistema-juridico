@@ -208,9 +208,27 @@ export async function autorizarEnExpediente(
   const usuario = await obtenerUsuarioActual();
   if (!usuario) throw new ErrorDeAutorizacion("NO_AUTENTICADO");
   const acceso = await accesoAExpediente(usuario, expedienteId, db);
-  if (!acceso) throw noEncontrado();
-  if (!acceso.permisos[accion]) throw new ErrorDeAutorizacion("SIN_PERMISO");
+  if (!acceso) {
+    await registrarDenegacion(usuario, expedienteId, accion, "NO_ENCONTRADO", db);
+    throw noEncontrado();
+  }
+  if (!acceso.permisos[accion]) {
+    await registrarDenegacion(usuario, expedienteId, accion, "SIN_PERMISO", db);
+    throw new ErrorDeAutorizacion("SIN_PERMISO");
+  }
   return { usuario, acceso };
+}
+
+/**
+ * Deja constancia en el log del servidor (Vercel → Logs) de cada intento
+ * denegado sobre un expediente que SÍ existe: puede indicar un error de
+ * permisos o alguien probando identificadores ajenos. No va a la tabla de
+ * auditoría, que registra cambios de datos y no intentos fallidos.
+ */
+async function registrarDenegacion(u: UsuarioActual, expedienteId: string, accion: AccionExpediente, motivo: string, db: Db) {
+  const existe = (await db.expediente.count({ where: { id: expedienteId, deletedAt: null } })) > 0;
+  if (!existe) return;
+  console.warn(`[acceso] Denegado (${motivo}): usuario ${u.id} (${u.rol}) · expediente ${expedienteId} · acción "${accion}"`);
 }
 
 /** ¿Puede esta persona recibir tareas del expediente? (Admin, responsable o acceso vigente.) */

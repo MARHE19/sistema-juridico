@@ -25,6 +25,14 @@ const ENTIDADES: Partial<Record<EntidadAuditada, string>> = {
   RESOLUCION: "una resolución",
   PAGO: "un pago",
   USUARIO: "un usuario",
+  ACCESO_EXPEDIENTE: "el acceso de",
+};
+
+const ACCIONES_ACCESO: Record<AccionAuditoria, string> = {
+  CREAR: "compartió el expediente con",
+  ACTUALIZAR: "cambió el acceso de",
+  ELIMINAR: "quitó el acceso a",
+  RESTAURAR: "restauró el acceso de",
 };
 
 /** Nombres legibles de los campos más comunes. */
@@ -35,6 +43,7 @@ const CAMPOS: Record<string, string> = {
   clienteId: "Cliente", juzgadoId: "Juzgado", abogadoId: "Abogado responsable", abogadoResponsableId: "Abogado responsable", etapaId: "Etapa procesal",
   tipo: "Tipo / rol", nombre: "Nombre", tipoDocumento: "Tipo de documento", numeroDocumento: "N.° de documento",
   abogado: "Abogado", fechaEmision: "Emisión", fechaNotificacion: "Notificación", monto: "Monto",
+  nivel: "Nivel de acceso", verPagos: "Ver pagos", venceEl: "Vence el",
 };
 
 function texto(v: unknown): string {
@@ -50,14 +59,36 @@ export function HistorialAuditoria({ eventos }: { eventos: EventoAuditoria[] }) 
   return (
     <ol className="flex flex-col">
       {eventos.map((ev) => {
-        const cambios = (ev.cambios ?? {}) as { antes?: Record<string, unknown>; despues?: Record<string, unknown> };
+        const cambios = (ev.cambios ?? {}) as {
+          antes?: Record<string, unknown>;
+          despues?: Record<string, unknown>;
+          persona?: { nombre: string };
+        };
         const campos = ev.accion === "ACTUALIZAR" ? Object.keys(cambios.despues ?? {}) : [];
+        // Accesos compartidos: qué nivel se otorgó o se quitó, a quién.
+        const acceso = ev.entidad === "ACCESO_EXPEDIENTE" ? (ev.accion === "ELIMINAR" ? cambios.antes : cambios.despues) : undefined;
         return (
           <li key={ev.id} className="flex flex-col gap-1.5 border-t py-3 first:border-t-0">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Insignia tono={ACCIONES[ev.accion].tono}>{ACCIONES[ev.accion].etiqueta}</Insignia>
               <span>
-                <b>{ev.usuario.nombre}</b> {ACCIONES[ev.accion].etiqueta.toLowerCase()} {ENTIDADES[ev.entidad] ?? ev.entidad.toLowerCase()}
+                <b>{ev.usuario.nombre}</b>{" "}
+                {ev.entidad === "ACCESO_EXPEDIENTE" ? (
+                  <>
+                    {ACCIONES_ACCESO[ev.accion]} <b>{cambios.persona?.nombre ?? "—"}</b>
+                    {ev.accion !== "ACTUALIZAR" && acceso && (
+                      <span className="text-muted-foreground">
+                        {" "}({acceso.nivel === "COLABORADOR" ? "colaborador" : "lectura"}
+                        {acceso.verPagos ? ", ve pagos" : ""}
+                        {acceso.venceEl ? `, vence el ${texto(acceso.venceEl)}` : ""})
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {ACCIONES[ev.accion].etiqueta.toLowerCase()} {ENTIDADES[ev.entidad] ?? ev.entidad.toLowerCase()}
+                  </>
+                )}
               </span>
               <span className="ml-auto text-xs text-muted-foreground">{fechaHora(ev.fecha)}</span>
             </div>
